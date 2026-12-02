@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-architect-agent"
+version = "0.1.0"
+description = "Local-first personal AI architect, researcher and tutor"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "beautifulsoup4>=4.13,<5",
+  "chromadb>=1.0,<2",
+  "httpx>=0.28,<1",
+  "mcp>=1.12,<2",
+  "numpy>=2,<3",
+  "platformdirs>=4.3,<5",
+  "prompt-toolkit>=3.0.51,<4",
+  "pydantic>=2.11,<3",
+  "rich>=14,<15",
+]
+
+[project.scripts]
+ai-agent = "ai_architect.cli.app:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3,<10", "pytest-asyncio>=1,<2", "ruff>=0.12,<1", "mypy>=1.16,<2", "types-beautifulsoup4>=4.12"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_architect"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+  "/.data", "/.runtime", "/.runtime-linux", "/.venv", "/.venv-linux",
+  "/.uv-bootstrap", "/.uv-bootstrap-linux", "/dist", "/build", "/.gemini/settings.json",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".runtime", ".runtime-linux", ".uv-bootstrap", ".uv-bootstrap-linux"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+

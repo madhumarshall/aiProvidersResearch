@@ -1,0 +1,4 @@
+# Compatibility installation. uv.lock is the reproducible dependency source.
+# pip install -r requirements.txt
+-e .
+

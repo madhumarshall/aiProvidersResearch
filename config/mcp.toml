@@ -1,0 +1,38 @@
+# Registration does not execute processes or contact services.
+# Commands are argument arrays, NEVER interpreted by a shell.
+[servers]
+
+# [servers.filesystem]
+# transport = "stdio"
+# command = "npx"
+# args = ["--yes", "@modelcontextprotocol/server-filesystem", "C:\\your\\approved\\folder"]
+# env = []
+#
+# [servers.github]
+# transport = "http"
+# url = "https://api.githubcopilot.com/mcp/"
+# token_env = "GITHUB_MCP_TOKEN"
+#
+# Research-only priorities: filesystem, github, browser, fetch, memory.
+# Existing registrations are never rewritten at startup. Custom aliases need
+# category = "filesystem" | "github" | "browser" | "fetch" | "memory".
+# Non-research entries are preserved but excluded from this workspace's client.
+#
+# [servers.browser]
+# transport = "stdio"
+# command = "YOUR_APPROVED_BROWSER_MCP_EXECUTABLE"
+# args = []
+# env = []
+#
+# [servers.fetch]
+# transport = "stdio"
+# command = "YOUR_APPROVED_FETCH_MCP_EXECUTABLE"
+# args = []
+# env = []
+#
+# [servers.memory]
+# transport = "stdio"
+# command = "YOUR_APPROVED_MEMORY_MCP_EXECUTABLE"
+# args = []
+# env = []
+

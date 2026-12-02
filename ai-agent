@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# AI Architect setup/launcher, adapted from general-agent/scripts/setup.sh and forgeai.sh.
+# Usage: bash ./ai-agent [setup [--skip-checks] | CLI arguments...]
+set -euo pipefail
+
+WINDOWS=0
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;;
+esac
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ ! -f "$ROOT/pyproject.toml" ] ||
+   ! grep -Eq '^name[[:space:]]*=[[:space:]]*"ai-architect-agent"' "$ROOT/pyproject.toml"; then
+  echo "AI Architect project manifest missing beside this launcher." >&2
+  exit 1
+fi
+ROOT="$(cd "$ROOT" && pwd)"
+cd "$ROOT"
+
+if [ "$WINDOWS" = 1 ]; then
+  VENV_DIR="$ROOT/.venv"
+elif [ -f "$ROOT/.venv/Scripts/python.exe" ] || [ -d "$ROOT/.venv-linux" ]; then
+  VENV_DIR="$ROOT/.venv-linux"
+else
+  VENV_DIR="$ROOT/.venv"
+fi
+
+RUNTIME_DIR="$ROOT/.runtime"
+if [ "$WINDOWS" = 0 ] && [ "$VENV_DIR" = "$ROOT/.venv-linux" ]; then
+  RUNTIME_DIR="$ROOT/.runtime-linux"
+fi
+native_path() {
+  if [ "$WINDOWS" = 1 ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+}
+export UV_CACHE_DIR="$(native_path "$RUNTIME_DIR/uv-cache")"
+export UV_PYTHON_INSTALL_DIR="$(native_path "$RUNTIME_DIR/python")"
+export UV_TOOL_DIR="$(native_path "$RUNTIME_DIR/tools")"
+export UV_TOOL_BIN_DIR="$(native_path "$RUNTIME_DIR/bin")"
+export XDG_CACHE_HOME="$(native_path "$RUNTIME_DIR/cache")"
+export HF_HOME="$(native_path "$RUNTIME_DIR/huggingface")"
+export npm_config_cache="$(native_path "$RUNTIME_DIR/npm-cache")"
+if [ "$WINDOWS" = 1 ]; then
+  export AI_RESEARCH_BASH="$(native_path "$(command -v bash)")"
+  export PYTHONPATH="$(native_path "$ROOT/src")${PYTHONPATH:+;$PYTHONPATH}"
+else
+  export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+fi
+
+if [ "$WINDOWS" = 1 ]; then
+  export UV_PROJECT_ENVIRONMENT="$(cygpath -w "$VENV_DIR")"
+  UV_BOOTSTRAP_DIR="$ROOT/.uv-bootstrap"
+  export PATH="$UV_BOOTSTRAP_DIR/Scripts:$PATH"
+else
+  export UV_PROJECT_ENVIRONMENT="$VENV_DIR"
+  UV_BOOTSTRAP_DIR="$ROOT/.uv-bootstrap-linux"
+  export PATH="$UV_BOOTSTRAP_DIR/bin:$PATH"
+fi
+
+pick_python() {
+  VPY=""
+  if [ "$WINDOWS" = 1 ] && [ -f "$VENV_DIR/Scripts/python.exe" ]; then
+    VPY="$VENV_DIR/Scripts/python.exe"
+  elif [ "$WINDOWS" = 0 ] && [ -x "$VENV_DIR/bin/python" ]; then
+    VPY="$VENV_DIR/bin/python"
+  fi
+}
+
+find_uv() {
+  if command -v uv >/dev/null 2>&1; then
+    UV=(uv)
+    return
+  fi
+  if [ -x "$HOME/.local/bin/uv" ]; then
+    UV=("$HOME/.local/bin/uv")
+    return
+  fi
+  BOOTSTRAP=()
+  if [ "$WINDOWS" = 1 ] && command -v py >/dev/null 2>&1; then
+    if py -3.12 -c 'import sys' >/dev/null 2>&1; then
+      BOOTSTRAP=(py -3.12)
+    elif py -3 -c 'import sys' >/dev/null 2>&1; then
+      BOOTSTRAP=(py -3)
+    fi
+  fi
+  if [ "${#BOOTSTRAP[@]}" = 0 ]; then
+    for candidate in python3 python; do
+      if command -v "$candidate" >/dev/null 2>&1 &&
+         "$candidate" -c 'import sys' >/dev/null 2>&1; then
+        BOOTSTRAP=("$candidate")
+        break
+      fi
+    done
+  fi
+  if [ "${#BOOTSTRAP[@]}" = 0 ]; then
+    echo "Install uv or a bootstrap Python, then rerun setup." >&2
+    exit 1
+  fi
+  if "${BOOTSTRAP[@]}" -m uv --version >/dev/null 2>&1; then
+    UV=("${BOOTSTRAP[@]}" -m uv)
+    return
+  fi
+  echo "==> Installing uv in an isolated bootstrap environment"
+  "${BOOTSTRAP[@]}" -m venv "$UV_BOOTSTRAP_DIR"
+  if [ "$WINDOWS" = 1 ]; then
+    UV_PY="$UV_BOOTSTRAP_DIR/Scripts/python.exe"
+  else
+    UV_PY="$UV_BOOTSTRAP_DIR/bin/python"
+  fi
+  "$UV_PY" -m pip install 'uv>=0.9,<1'
+  UV=("$UV_PY" -m uv)
+}
+
+if [ "${1:-}" = "setup" ]; then
+  shift
+  CHECKS=1
+  case "${1:-}" in
+    --skip-checks) CHECKS=0; shift ;;
+    "") ;;
+    *) echo "Usage: $0 setup [--skip-checks]" >&2; exit 2 ;;
+  esac
+  if [ "$#" -ne 0 ]; then
+    echo "Usage: $0 setup [--skip-checks]" >&2
+    exit 2
+  fi
+  find_uv
+  if ! "${UV[@]}" python find 3.12 >/dev/null 2>&1; then
+    "${UV[@]}" python install 3.12
+  fi
+  "${UV[@]}" sync --locked --python 3.12
+  pick_python
+  if [ -z "$VPY" ]; then
+    echo "Setup did not create the expected platform-specific Python environment." >&2
+    exit 1
+  fi
+  "$VPY" -m ai_architect doctor
+  if [ "$CHECKS" = 1 ]; then
+    "$VPY" -m ruff check .
+    "$VPY" -m ruff format --check .
+    "$VPY" -m mypy src
+    "$VPY" -m pytest -q
+  fi
+  echo "Ready. Run: bash \"$0\""
+  echo "No activation needed; the launcher uses this project's virtual environment."
+  exit 0
+fi
+
+pick_python
+if [ -z "$VPY" ] || ! "$VPY" -c 'import sys' >/dev/null 2>&1; then
+  echo "==> Preparing this checkout's environment (locked dependencies; no model downloads)" >&2
+  bash "$ROOT/ai-agent" setup --skip-checks >&2
+  pick_python
+  if [ -z "$VPY" ]; then
+    echo "Setup did not produce a usable environment. Run: bash \"$ROOT/ai-agent\" setup" >&2
+    exit 1
+  fi
+fi
+if [ "$WINDOWS" = 1 ] && [ "$#" -ge 2 ] && [ "${@: -2:1}" = "command" ]; then
+  # Preserve the slash-command argument without disabling conversion of --project paths.
+  export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+${MSYS2_ARG_CONV_EXCL};}${!#}"
+fi
+MODULE="ai_architect"
+BRIDGE_STDIO=0
+if [ "${1:-}" = "bridge" ]; then
+  shift
+  MODULE="ai_architect.bridge"
+  if [ "${1:-}" = "serve" ]; then BRIDGE_STDIO=1; fi
+fi
+if [ "$BRIDGE_STDIO" = 0 ] && [ "$WINDOWS" = 1 ] && [ -t 0 ] && [ -t 1 ] &&
+   command -v winpty >/dev/null 2>&1; then
+  exec winpty "$VPY" -m "$MODULE" "$@"
+fi
+exec "$VPY" -m "$MODULE" "$@"

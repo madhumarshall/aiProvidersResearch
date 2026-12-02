@@ -1,0 +1,1 @@
+"""Typed, credential-free configuration."""

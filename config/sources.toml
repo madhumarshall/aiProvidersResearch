@@ -1,0 +1,82 @@
+# Crawling stays within the registered origin + path prefix.
+[[sources]]
+name = "openai"
+url = "https://platform.openai.com/docs/"
+kind = "docs"
+[[sources]]
+name = "anthropic"
+url = "https://docs.anthropic.com/en/docs/"
+kind = "docs"
+[[sources]]
+name = "gemini"
+url = "https://ai.google.dev/gemini-api/docs/"
+kind = "docs"
+[[sources]]
+name = "langgraph"
+url = "https://docs.langchain.com/oss/python/langgraph/"
+kind = "docs"
+[[sources]]
+name = "langchain"
+url = "https://docs.langchain.com/oss/python/langchain/"
+kind = "docs"
+[[sources]]
+name = "semantic-kernel"
+url = "https://learn.microsoft.com/en-us/semantic-kernel/"
+kind = "docs"
+[[sources]]
+name = "mcp"
+url = "https://modelcontextprotocol.io/docs/"
+kind = "docs"
+[[sources]]
+name = "a2a"
+url = "https://a2a-protocol.org/latest/"
+kind = "docs"
+[[sources]]
+name = "foundry"
+url = "https://learn.microsoft.com/en-us/azure/ai-foundry/"
+kind = "docs"
+[[sources]]
+name = "openai-news"
+url = "https://openai.com/news/"
+kind = "news"
+[[sources]]
+name = "anthropic-news"
+url = "https://www.anthropic.com/news"
+kind = "news"
+[[sources]]
+name = "google-news"
+url = "https://blog.google/technology/ai/"
+kind = "news"
+[[sources]]
+name = "microsoft-news"
+url = "https://blogs.microsoft.com/ai/"
+kind = "news"
+[[sources]]
+name = "meta-news"
+url = "https://ai.meta.com/blog/"
+kind = "news"
+[[sources]]
+name = "langgraph-news"
+url = "https://blog.langchain.com/tag/langgraph/"
+kind = "news"
+[[sources]]
+name = "langchain-news"
+url = "https://blog.langchain.com/"
+kind = "news"
+[[sources]]
+name = "crewai-news"
+url = "https://www.crewai.com/blog"
+kind = "news"
+[[sources]]
+name = "autogen-news"
+url = "https://microsoft.github.io/autogen/stable/"
+kind = "news"
+[[sources]]
+name = "semantic-kernel-news"
+url = "https://devblogs.microsoft.com/semantic-kernel/"
+kind = "news"
+[[sources]]
+name = "mcp-news"
+url = "https://blog.modelcontextprotocol.io/"
+kind = "news"
+
