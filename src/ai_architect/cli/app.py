@@ -63,6 +63,7 @@ and explicit memories to that provider. Local profile uses Ollama on loopback.
 | `/latest`, `/latestnews`, `/latestfeatures` | Reuse snapshots; check up to 3 due sources |
 | `/whatmatters`, `/industry`, `/compare TASK`, `/next` | Priorities, patterns and learning |
 | `/skills`, `/skill NAME [TASK]` | Discover and execute existing SKILL.md workflows |
+| `/<skill-name> [TASK]` | Run any workspace skill directly; type `/` for completion |
 | `/workspace [show\\|reload]`, `/reports list\\|show ID` | Workspace state and reports |
 | `/graph status\\|enable\\|disable\\|show [TERM]` | Optional persistent relationship graph |
 | `/graph node NAME KIND`, `/graph link FROM RELATION TO SOURCE` | Explicit graph curation |
@@ -294,6 +295,8 @@ class Application:
             self.workspace_command(command, rest)
         elif command == "/next":
             self.next_topic(rest)
+        elif command.removeprefix("/") in self.runtime.workspace.skills.items:
+            await self.intelligence("/skill", command.removeprefix("/") + " " + rest)
         elif command == "/skill" or (
             command in COMMAND_SKILLS
             and all(name in self.runtime.workspace.skills.items for name in COMMAND_SKILLS[command])
@@ -879,6 +882,8 @@ async def interactive(app: Application) -> None:
     skill_names = dict.fromkeys(app.runtime.workspace.skills.items)
     completions["/skill"] = skill_names
     completions["/skills"] = {"list": None, "show": skill_names}
+    for name in skill_names:
+        completions.setdefault("/" + name, None)
     prompt: PromptSession[str] = PromptSession(
         history=InMemoryHistory(), completer=NestedCompleter.from_nested_dict(completions)
     )

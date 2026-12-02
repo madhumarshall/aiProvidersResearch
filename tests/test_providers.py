@@ -37,6 +37,19 @@ def sse(*events: dict[str, Any]) -> str:
             3,
         ),
         (
+            "groq",
+            sse(
+                {"choices": [{"delta": {"content": "Hello"}, "finish_reason": None}]},
+                {
+                    "choices": [{"delta": {}, "finish_reason": "stop"}],
+                    "x_groq": {"usage": {"prompt_tokens": 10, "completion_tokens": 3}},
+                },
+            )
+            + "data: [DONE]\n\n",
+            10,
+            3,
+        ),
+        (
             "azure",
             sse(
                 {"choices": [{"delta": {"content": "Hello"}, "finish_reason": "stop"}]},
@@ -131,6 +144,12 @@ async def test_native_streams_and_usage(
         assert request.headers["api-key"] == "TEST_ONLY"
     elif name == "ollama":
         assert "think" not in payload
+    elif name == "groq":
+        assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer TEST_ONLY"
+        assert payload["messages"][-1] == {"role": "user", "content": "hi"}
+        assert payload["max_tokens"] == profile.max_output_tokens
+        assert "stream_options" not in payload
 
 
 @pytest.mark.parametrize(
@@ -163,6 +182,25 @@ async def test_auth_failure_does_not_expose_provider_body() -> None:
     with pytest.raises(ProviderError, match="HTTP 401") as error:
         _ = [d async for d in provider.stream([Message("user", "hello")])]
     assert "sensitive" not in str(error.value)
+
+
+async def test_groq_late_stream_error_rejects_an_otherwise_completed_response() -> None:
+    provider = HTTPProvider(
+        Profile(provider="groq"),
+        "TEST_ONLY",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(
+                200,
+                text=sse(
+                    {"choices": [{"delta": {"content": "partial"}, "finish_reason": "stop"}]},
+                    {"choices": [], "x_groq": {"error": "must not echo private details"}},
+                ),
+            )
+        ),
+    )
+    with pytest.raises(ProviderError, match="Groq reported a stream error") as error:
+        _ = [d async for d in provider.stream([Message("user", "hello")])]
+    assert "private" not in str(error.value)
 
 
 def test_prompt_cache_breakpoint_and_endpoint_validation() -> None:

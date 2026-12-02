@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AI Architect setup/launcher, adapted from general-agent/scripts/setup.sh and forgeai.sh.
-# Usage: bash ./ai-agent [setup [--skip-checks] | CLI arguments...]
+# Usage: bash ./ai-agent [setup [--skip-checks] | bridge ... | standalone | CLI arguments...]
 set -euo pipefail
 
 WINDOWS=0
@@ -159,7 +159,11 @@ if [ "$WINDOWS" = 1 ] && [ "$#" -ge 2 ] && [ "${@: -2:1}" = "command" ]; then
 fi
 MODULE="ai_architect"
 BRIDGE_STDIO=0
-if [ "${1:-}" = "bridge" ]; then
+if [ "$#" = 0 ]; then
+  MODULE="ai_architect.bridge"
+elif [ "${1:-}" = "standalone" ]; then
+  shift
+elif [ "${1:-}" = "bridge" ]; then
   shift
   MODULE="ai_architect.bridge"
   if [ "${1:-}" = "serve" ]; then BRIDGE_STDIO=1; fi

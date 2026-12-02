@@ -21,6 +21,11 @@ api_key_env = "ANTHROPIC_API_KEY"
 # Optional explicit provider-side prompt caching (subject to provider rules/pricing):
 # prompt_cache = true
 
+[profiles.groq]
+provider = "groq"
+model = "openai/gpt-oss-20b"
+api_key_env = "GROQ_API_KEY"
+
 [profiles.google]
 provider = "google"
 model = "gemini-2.5-flash"

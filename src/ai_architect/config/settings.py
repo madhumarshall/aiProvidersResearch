@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ProviderName = Literal["openai", "anthropic", "google", "azure", "ollama"]
+ProviderName = Literal["openai", "anthropic", "google", "azure", "ollama", "groq"]
 
 
 class Profile(BaseModel):

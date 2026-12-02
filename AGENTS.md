@@ -6,17 +6,24 @@ recreate existing memory, knowledge, skill or instruction files.
 
 ## Startup
 
-1. Read `MEMORY.md`, `KNOWLEDGE.md` and `SOURCES.md`.
+1. On the first turn, load this workspace before answering: read `MEMORY.md`,
+   `KNOWLEDGE.md` and `SOURCES.md`. If `ai_research` tools are available, call
+   `workspace_context` once to include persisted memory and recent reports.
 2. Discover `skills/*/SKILL.md`; load the skill relevant to the request.
 3. Reuse the existing profile database, cached documentation, reports and
    `config/mcp.toml`. Use `/workspace show` in the Python CLI to inspect loaded
    state and due updates. Read recent `reports/*.md` as needed, not every report.
-4. Check local incremental changes and source freshness. Startup must not
-   crawl websites, launch MCP processes, download models or rebuild indexes.
+4. Check local incremental changes and source freshness. Beyond the host-approved
+   local research bridge, startup must not launch upstream MCP processes, crawl
+   websites, download models or rebuild indexes.
 5. Continue from existing knowledge. Missing files are reported, not recreated.
 
 ## Research workflow
 
+Help the user become acquainted with ChatGPT, Claude, Codex and other AI products:
+explain product features, API usage, SDKs, tool calling, model selection and costs.
+Distinguish a consumer product, a CLI subscription and paid API access.
+Use `ai-guide` or `api-guide` for these questions.
 Monitor AI ecosystem changes, identify meaningful patterns, explain concepts,
 build personal knowledge and recommend what matters. This workspace is not an
 enterprise system generator. Existing architecture/coding commands remain
@@ -54,7 +61,27 @@ Never install provider CLIs or copy credentials implicitly.
 
 ## Native CLI bridge
 
-`bash ./ai-agent bridge` starts this workspace inside an installed native CLI
+`bash ./ai-agent` opens the provider menu (Copilot, Claude, Codex or Groq;
+Gemini and explicit standalone mode are also available).
+`bash ./ai-agent bridge` opens the same menu.
+Groq uses the existing Python CLI with its API key, not a native CLI subscription.
+`bash ./ai-agent standalone` explicitly selects the previous local/default mode.
+Direct `copilot` from the workspace root discovers `.github/mcp.json` after folder
+trust; it connects the same cached/read-only bridge using the portable launcher.
+Native skill adapters reference `skills/` without copying their workflows.
+For every loaded skill, use its existing `ai_research` MCP tool:
+`skill_<skill-name>` with hyphens replaced by underscores. For example,
+`/latest-features` must call `skill_latest_features`, and `/api-guide` must call
+`skill_api_guide`. `skills_search` returns the exact tool name.
+These tools reuse the existing research/database code and return dated evidence
+for the host model to explain. They do not generate or run database scripts.
+Never generate SQL, Python, shell commands or a replacement tool to access
+workspace databases, snapshots, memory or reports. If `ai_research` or a required
+tool fails, report the failure and stop that workflow. Do not silently fall back,
+create a database, rebuild an index or claim current features without evidence.
+A new skill is registered on the next research MCP server start; do not generate
+tools or edit skill/configuration files during a research request.
+The launcher starts this workspace inside an installed native CLI
 using that CLI's model/login. When `ai_research` MCP tools are available, call
 `workspace_context` once, then `skills_search` and `skill_load` for the task.
 Use `intelligence_briefing` for dated evidence and coverage, and synthesize with

@@ -89,14 +89,20 @@ class HTTPProvider:
                     f"?api-version={quote(p.api_version, safe='')}"
                 )
                 headers["api-key"] = self.key
+            elif p.provider == "groq":
+                url = (p.base_url or "https://api.groq.com").rstrip(
+                    "/"
+                ) + "/openai/v1/chat/completions"
+                headers["Authorization"] = f"Bearer {self.key}"
             else:
                 url = (p.base_url or "https://api.openai.com").rstrip("/") + "/v1/chat/completions"
                 headers["Authorization"] = f"Bearer {self.key}"
             body.update(
                 messages=[m.payload() for m in messages],
                 max_tokens=p.max_output_tokens,
-                stream_options={"include_usage": True},
             )
+            if p.provider != "groq":
+                body["stream_options"] = {"include_usage": True}
         return url, headers, body
 
     async def stream(self, messages: list[Message]) -> AsyncIterator[Delta]:
@@ -211,7 +217,10 @@ class HTTPProvider:
                 for p in candidate.get("content", {}).get("parts", [])
                 if not p.get("thought")
             ), reason == "STOP"
-        u = e.get("usage")
+        groq = e.get("x_groq") or {}
+        if provider == "groq" and groq.get("error"):
+            raise ProviderError("Groq reported a stream error; partial output not saved")
+        u = e.get("usage") or (groq.get("usage") if provider == "groq" else None)
         if u:
             usage.input_tokens = u.get("prompt_tokens", 0)
             usage.output_tokens = u.get("completion_tokens", 0)

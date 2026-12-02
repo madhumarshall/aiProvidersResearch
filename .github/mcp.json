@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ai_research": {
+      "type": "local",
+      "command": "bash",
+      "cwd": "${COPILOT_SESSION_CWD}",
+      "args": ["./ai-agent", "bridge", "serve"],
+      "tools": ["*"]
+    }
+  }
+}

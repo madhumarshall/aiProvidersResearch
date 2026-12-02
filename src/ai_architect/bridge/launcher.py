@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -12,9 +13,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
 from ai_architect.bridge.server import ResearchBridge, ToolProfile
 from ai_architect.config.settings import Settings
 from ai_architect.tools.safety import refuse_secrets
+from ai_architect.workspace.files import read_local
 
 CLIS = ("copilot", "claude", "codex", "gemini")
 NAME = "ai_research"
@@ -45,7 +50,11 @@ def server_entry(
     return {
         "command": sys.executable,
         "args": args,
-        "env": {"PYTHONPATH": str(settings.project / "src")},
+        "cwd": str(settings.project),
+        "env": {
+            "PYTHONPATH": str(settings.project / "src"),
+            "AI_AGENT_HOME": str(settings.home),
+        },
     }
 
 
@@ -74,7 +83,8 @@ def configure(
         options = {
             "command": entry["command"],
             "args": entry["args"],
-            "env.PYTHONPATH": entry["env"]["PYTHONPATH"],
+            "cwd": entry["cwd"],
+            **{f"env.{key}": value for key, value in entry["env"].items()},
         }
         return [
             item
@@ -128,6 +138,38 @@ def native_invocation(cli: str, arguments: list[str]) -> list[str]:
     return [executable, *arguments]
 
 
+def copilot_restrictions(settings: Settings) -> list[str]:
+    path = settings.project / ".github" / "copilot" / "settings.json"
+    if not path.exists():
+        return []
+    data = json.loads(read_local(path, settings.project))
+    names = data.get("disabledMcpServers", []) if isinstance(data, dict) else None
+    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        raise ValueError("Repository disabledMcpServers must be a list of nonempty names")
+    if NAME.casefold() in {name.casefold() for name in names}:
+        raise ValueError("Repository policy disables ai_research; fix that policy before launching")
+    return [item for name in names for item in ("--disable-mcp-server", name)]
+
+
+async def probe_bridge(
+    settings: Settings, profile: ToolProfile, writes: bool, network: bool
+) -> dict[str, Any]:
+    """Verify the real stdio server and shared context without a model or shell fallback."""
+    entry = server_entry(settings, profile, writes, network)
+    params = StdioServerParameters(**entry)
+    async with (
+        asyncio.timeout(30),
+        stdio_client(params) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        tools = await session.list_tools()
+        result = await session.call_tool("workspace_context", {})
+        if result.isError:
+            raise ValueError("Research MCP workspace_context failed; do not generate a fallback")
+        return {"ready": True, "tools": [tool.name for tool in tools.tools]}
+
+
 def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, network: bool) -> int:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(settings.project / "src")
@@ -154,7 +196,13 @@ def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, net
         raise ValueError(f"{cli} does not advertise required bridge options; update/check its help")
     if cli == "claude" and "--strict-mcp-config" not in help_text:
         raise ValueError("Claude version lacks --strict-mcp-config; update before bridging")
+    restrictions = copilot_restrictions(settings) if cli == "copilot" else []
+    if restrictions and "--disable-mcp-server" not in help_text:
+        raise ValueError("Copilot version lacks --disable-mcp-server; update before launching")
+    ready = asyncio.run(probe_bridge(settings, profile, writes, network))
     arguments = configure(cli, settings, profile, writes, network)
+    arguments += restrictions
+    print(f"Research MCP ready; {len(ready['tools'])} existing tools available.")
     print(
         f"Starting {cli} in {settings.project}; "
         f"tools={profile}, writes={writes}, refresh={network}."
@@ -164,14 +212,18 @@ def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, net
 
 
 def menu() -> list[str]:
-    print("AI Research Workspace - choose your host CLI (uses its existing model/login)")
-    for number, cli in enumerate(CLIS, 1):
+    print("AI Research Workspace - choose your provider")
+    for number, cli in enumerate(CLIS[:3], 1):
         print(f"  {number}) {cli} ({'installed' if shutil.which(cli) else 'not on PATH'})")
-    print("  5) Standalone Python agent")
+    print("  4) groq (API; requires GROQ_API_KEY)")
+    print(f"  5) gemini ({'installed' if shutil.which('gemini') else 'not on PATH'})")
+    print("  6) Standalone Python agent (configured default/local model)")
     selected = input("Choose [1]: ").strip() or "1"
-    if selected not in {"1", "2", "3", "4", "5"}:
-        raise ValueError("Choose a number between 1 and 5")
-    if selected == "5":
+    if selected not in {"1", "2", "3", "4", "5", "6"}:
+        raise ValueError("Choose a number between 1 and 6")
+    if selected == "4":
+        return ["groq"]
+    if selected == "6":
         return ["standalone"]
     print(
         "Access: 1) cached/read-only  2) save memory/reports/progress  "
@@ -180,7 +232,8 @@ def menu() -> list[str]:
     access = input("Choose access [1]: ").strip() or "1"
     if access not in {"1", "2", "3"}:
         raise ValueError("Choose access 1, 2 or 3")
-    args = ["launch", "--cli", CLIS[int(selected) - 1]]
+    cli = "gemini" if selected == "5" else CLIS[int(selected) - 1]
+    args = ["launch", "--cli", cli]
     if access != "1":
         args += ["--tool-profile", "full", "--allow-writes"]
     if access == "3":
@@ -195,14 +248,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
     sub.add_parser("standalone")
-    for name in ("serve", "launch", "install"):
+    groq = sub.add_parser("groq", help="Use the Groq API with the existing workspace CLI")
+    groq.add_argument("--workspace", type=Path, default=Path.cwd())
+    groq.add_argument("--data-profile", default="groq")
+    for name in ("serve", "launch", "install", "test"):
         command = sub.add_parser(name)
         command.add_argument("--workspace", type=Path, default=Path.cwd())
         command.add_argument("--data-profile", default="local")
         command.add_argument("--tool-profile", choices=("lean", "read", "full"), default="lean")
         command.add_argument("--allow-writes", action="store_true")
         command.add_argument("--allow-network", action="store_true")
-        if name != "serve":
+        if name in {"launch", "install"}:
             command.add_argument("--cli", choices=CLIS, required=True)
     try:
         arguments = list(sys.argv[1:] if argv is None else argv)
@@ -213,6 +269,32 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "standalone":
             return subprocess.call([sys.executable, "-m", "ai_architect"])
         settings = Settings(args.workspace, profile=args.data_profile)
+        if args.action == "test":
+            print(json.dumps(asyncio.run(probe_bridge(
+                settings, args.tool_profile, args.allow_writes, args.allow_network
+            )), indent=2))
+            return 0
+        if args.action == "groq":
+            if settings.profile.provider != "groq":
+                raise ValueError("The selected profile must use provider='groq'")
+            settings.key()
+            print(f"Starting Groq API model {settings.profile.model}; workspace={settings.project}")
+            print("Uses GROQ_API_KEY, not a CLI subscription. Type / for commands and skills.")
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = str(settings.project / "src")
+            return subprocess.call(
+                [
+                    sys.executable,
+                    "-m",
+                    "ai_architect",
+                    "--project",
+                    str(settings.project),
+                    "--profile",
+                    settings.profile_name,
+                ],
+                cwd=settings.project,
+                env=environment,
+            )
         if args.action == "serve":
             ResearchBridge(
                 settings, args.tool_profile, args.allow_writes, args.allow_network

@@ -2,7 +2,7 @@
 
 A local-first, extensible Python CLI for architecture, research, learning,
 documentation synthesis and design review. **Python 3.12+, SQLite, Chroma, local
-MiniLM embeddings, five native model adapters, and opt-in MCP.**
+MiniLM embeddings, six model API adapters, and opt-in MCP.**
 
 ## Persistent AI Intelligence Workspace
 
@@ -39,7 +39,7 @@ registries remain separate from this Python app's commands.
 /graph show "MCP"
 ```
 
-Twelve first-class `skills/*/SKILL.md` workflows define purpose, sources, workflow,
+Fourteen first-class `skills/*/SKILL.md` workflows define purpose, sources, workflow,
 tools and output format. `/latest`, `/latestnews` and `/latestfeatures` reuse
 snapshots checked within six hours, fetching at most three due sources per call.
 Failed attempts have a ten-minute retry backoff; repeated calls can cover the
@@ -69,8 +69,9 @@ snapshots, caches and metrics. It does not touch Chroma.
 
 ## Start (portable checkout — Git Bash / Ubuntu)
 
-To use your existing CLI login/model instead of the standalone Python model
-adapters, run `bash ./ai-agent bridge` (see **Native CLI bridge** below).
+`bash ./ai-agent` opens a provider menu: **Copilot, Claude, Codex or Groq**.
+Gemini and the original standalone/local agent remain explicit options.
+It no longer silently opens an Ollama conversation.
 
 All application scripts, configuration, skills, notes and managed runtime state
 live inside this folder. The launcher finds its own folder, not a hard-coded
@@ -83,16 +84,18 @@ bash ./ai-agent
 ```
 
 The first launch prepares a missing/broken virtual environment from `uv.lock`,
-then opens `ai-agent >` with this checkout's context. Internet is needed for the
+then shows the provider menu. Internet is needed for the
 first dependency installation. Install Git Bash (Windows) or Bash (Ubuntu) and
 either uv or a working bootstrap Python first. Setup provisions Python 3.12 if
 it is unavailable. It never installs/authenticates a model provider or starts
-Ollama/MCP services. No manual Python activation is needed.
+Ollama. Choosing a native CLI starts its configured research bridge, subject to
+that CLI's trust and approval controls. No manual Python activation is needed.
 
 For explicit setup with lint, typing and tests, or noninteractive use:
 
 ```bash
 bash ./ai-agent setup
+bash ./ai-agent standalone
 bash ./ai-agent command "/workspace show"
 bash ./ai-agent command "/memory show"
 bash ./ai-agent --profile openai
@@ -136,6 +139,7 @@ research workspace capabilities, not a second model loop; no additional model
 API key is needed for bridge use.
 
 ```bash
+bash ./ai-agent
 bash ./ai-agent bridge
 bash ./ai-agent bridge doctor
 bash ./ai-agent bridge launch --cli copilot
@@ -144,16 +148,38 @@ bash ./ai-agent bridge launch --cli codex --tool-profile full --allow-writes
 bash ./ai-agent bridge launch --cli gemini --tool-profile full --allow-writes --allow-network
 ```
 
-The menu selects a native CLI or the existing standalone agent, then asks what
-access to enable. Install/log in to the chosen native CLI separately; missing
+The menu selects Copilot, Claude, Codex, Groq, Gemini or the existing standalone
+agent. Native CLI choices then ask what research access to enable.
+Install/log in to the chosen native CLI separately; missing
 CLIs are reported, never silently installed. Launch checks that the installed
 CLI advertises required options before attempting integration.
 
 | Tool profile | Capabilities |
 |---|---|
-| `lean` (default) | Nine compact tools: context, skill search/load, memory search, report list/read, dated intelligence evidence, learning roadmap, cached documentation retrieval |
+| `lean` (default) | Nine core tools: context, skill search/load, memory search, report list/read, dated intelligence evidence, learning roadmap, cached documentation retrieval; plus one tool per loaded skill |
 | `read` | Lean plus curated graph search and usage metrics |
 | `full` | Read tools; `--allow-writes` additionally exposes memory saving, deduplicated report saving, learning completion and graph links |
+
+Each loaded root `skills/<name>/SKILL.md` registers a deterministic
+`skill_<name>` MCP tool (hyphens become underscores). For example,
+`/latest-features` calls `skill_latest_features`, and `/api-guide` calls
+`skill_api_guide`. The tools reuse the existing `Intelligence`, memory, reports,
+learning and optional graph implementations; they return workflows, existing
+dated snapshots, coverage and saved context for the host to explain.
+They do not generate or execute Python/SQL/shell scripts, recreate databases,
+rebuild indexes or call another model. Missing evidence is reported as unknown.
+New skill tools are discovered on server restart, not generated during a request.
+If the MCP or a tool fails, workspace instructions require reporting the failure
+and stopping, not improvising database-access commands. Native host tools are
+still governed by host permissions; these instructions are not a shell sandbox.
+
+The launcher performs a real MCP handshake, tool listing and `workspace_context`
+call before launching a native CLI. A failed preflight aborts launch. To check
+the backend without starting a model session:
+
+```bash
+bash ./ai-agent bridge test
+```
 
 `--allow-network` additionally permits bounded public source refresh through
 `intelligence_briefing(refresh=true)` and requires `full --allow-writes`, because
@@ -162,14 +188,36 @@ retrieval requires an existing index and complete local embedding model; it
 never downloads models or creates/rebuilds collections. Graph links require the
 graph to have been explicitly enabled in the standalone CLI.
 
-Skills load on demand with `skills_search` then `skill_load`; workflows are not
-copied into four provider directories or injected wholesale at startup. Ask the
-native CLI normally, for example "What matters in AI this week?" Native slash
-commands are still that CLI's commands, not the Python app's slash commands.
+Skills load on demand with `skills_search` then `skill_load`. Thin discovery
+adapters in `.agents/skills/` (Copilot/Codex) and `.claude/skills/` (Claude) point
+to the canonical root `skills/` workflows, without duplicating their content.
+Type `/` in Copilot or Claude to find skills such as `/ai-guide`, `/api-guide`,
+`/latest-features`, `/model-comparison` and `/learning-roadmap`. Codex discovers
+the `.agents/skills/` catalog using its own skill UI. The Python CLI also
+supports `/<skill-name>` completion/execution. Gemini can use MCP skill discovery.
+Built-in host commands still belong to the host, not this Python app.
+Ask normally too, for example "What matters in AI this week?"
 The model synthesizes evidence and can save the completed report when persistence
 has been explicitly enabled.
 
-Copilot receives a session-only `--additional-mcp-config`; Claude receives
+**Direct Copilot startup:** from the checkout root, simply run `copilot`.
+After you trust the folder, Copilot discovers the portable `.github/mcp.json`
+registration, which starts `bash ./ai-agent bridge serve` in cached/read-only
+mode, with its working directory explicitly bound to `${COPILOT_SESSION_CWD}`.
+Shared instructions direct the first turn to load workspace context.
+The host model follows these instructions; there is no separate model call or
+background synthesis. If you decline folder trust, the workspace MCP is not
+loaded. Research-only repository settings disable the known unrelated
+`atlassian`, `dbhub`, `datadog`, `kubernetes`, `database-readonly` and `computer-use`
+MCPs in this workspace; the menu launcher passes the same restrictions for its
+session, including before folder trust. Global registrations are not edited.
+GitHub remains available for research. Other personal/plugin tools remain
+controlled by your Copilot configuration; unknown future server names are not
+automatically blocked by this named denylist.
+No global trust settings or approval bypass flags are changed by this project.
+
+When launched through the menu, Copilot receives a session-only
+`--additional-mcp-config` override for the selected access; Claude receives
 `--mcp-config --strict-mcp-config`; Codex receives session `--config` overrides.
 Their generated config lives under ignored `.data/bridge/`, is content-addressed,
 and is regenerated for the current checkout/interpreter only when needed.
@@ -195,6 +243,33 @@ handling is capability-checked on launch but requires installed CLIs to exercise
 live. The test suite verifies real stdio MCP handshake/calls, profiles, persistence,
 registration preservation and argument construction without billing a model.
 
+### Groq API option
+
+Menu option 4 uses the existing streaming Python workspace with the `groq`
+profile, not Ollama and not a separate Groq CLI. It requires `GROQ_API_KEY` in the
+environment and fails explicitly if missing; there is no fallback to another
+provider. The default model is configurable in `config/profiles.toml`; verify its
+availability for your account. API calls may incur charges.
+
+You can also select it explicitly:
+
+```bash
+bash ./ai-agent bridge groq
+```
+
+For Windows, register the key using the hidden PowerShell prompt below, replacing
+only `OPENAI_API_KEY` with `GROQ_API_KEY`; then reopen Git Bash so it inherits the
+user environment. Never paste the key into chat or put it in this repository.
+On Ubuntu, use a hidden shell prompt (value stays in this terminal's environment):
+
+```bash
+read -r -s -p 'Groq API key: ' GROQ_API_KEY; printf '\n'
+export GROQ_API_KEY
+bash ./ai-agent
+```
+
+Groq API reference: https://console.groq.com/docs/overview
+
 Sources: [Copilot MCP](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/extend-with-mcp),
 [Claude CLI](https://code.claude.com/docs/en/cli-reference),
 [Codex configuration](https://developers.openai.com/codex/config-reference),
@@ -202,7 +277,7 @@ Sources: [Copilot MCP](https://docs.github.com/en/copilot/how-tos/copilot-cli/cu
 
 ### Choose a model (standalone Python CLI only)
 
-The default profile is local Ollama. Install Ollama separately from its official
+The explicit standalone mode's default profile is local Ollama. Install Ollama separately from its official
 distribution, then explicitly download a model appropriate to your RAM/VRAM:
 
 ```bash
@@ -225,7 +300,7 @@ Remove-Variable t
 ```
 
 Requires PowerShell 7 for `-MaskInput`. Replace **only** `OPENAI_API_KEY` with
-`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or `AZURE_OPENAI_API_KEY` for the other
+`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, or `AZURE_OPENAI_API_KEY` for the other
 providers. `$t` is literal PowerShell syntax; do not replace it with a credential.
 No `.env` loading is used. `.env.example` could not be created because organization
 content policy blocks that filename. Configuration contains variable names only.

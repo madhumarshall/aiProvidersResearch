@@ -2,6 +2,7 @@ import io
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from rich.console import Console
@@ -170,6 +171,17 @@ async def test_missing_evidence_never_generates_a_latest_report(
     assert not app.runtime.workspace.reports.paths()
     with pytest.raises(ValueError, match="not both"):
         await app.dispatch("/latest --cached --refresh")
+
+
+async def test_direct_skill_slash_commands_use_existing_skill_workflows(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    app.intelligence = AsyncMock()
+    await app.dispatch("/api-guide Explain Claude tool calling --cached")
+    app.intelligence.assert_awaited_once_with(
+        "/skill", "api-guide Explain Claude tool calling --cached"
+    )
 
 
 async def test_failed_synthesis_does_not_save_a_partial_report(

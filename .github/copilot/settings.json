@@ -1,0 +1,10 @@
+{
+  "disabledMcpServers": [
+    "atlassian",
+    "dbhub",
+    "datadog",
+    "kubernetes",
+    "database-readonly",
+    "computer-use"
+  ]
+}
