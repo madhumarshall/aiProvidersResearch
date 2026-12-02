@@ -4,6 +4,7 @@
       "type": "local",
       "command": "bash",
       "cwd": "${COPILOT_SESSION_CWD}",
+      "disableToolCache": true,
       "args": ["./ai-agent", "bridge", "serve"],
       "tools": ["*"]
     }

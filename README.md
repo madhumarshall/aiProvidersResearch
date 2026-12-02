@@ -12,6 +12,57 @@ local fingerprints and source freshness without network access, model downloads,
 configuration regeneration or index rebuilds. Existing architecture/coding
 commands are retained, but the default session focus is research.
 
+### Proactive intelligence
+
+The existing launcher now sends an initial interactive prompt to the selected
+native CLI. It calls `startup_briefing` and displays **AI INTELLIGENCE BRIEF**
+without waiting for a question: changes since the last delivered session,
+industry/framework/MCP/model updates, what matters, emerging patterns,
+interest-relevant updates, recommended learning (why and estimated effort),
+and recommended commands. The native host synthesizes evidence with its own
+model/login; normal host usage charges may apply. No second model is called.
+
+The standalone/Groq path uses the same existing application: it renders a local
+brief immediately when evidence is absent, or uses its selected model to explain
+cached evidence. Missing coverage remains explicitly unknown, never invented news.
+`doctor`, setup, noninteractive queries, MCP server initialization and the bridge
+preflight do not synthesize a brief or consume unseen updates.
+
+Briefs reuse existing SQLite data, notes, reports, documentation and skills.
+The existing `workspace_state` table stores only delivery/cursor metadata, not
+another database, copied knowledge, transcripts or generated reports. A brief is
+acknowledged only after display; failed synthesis leaves updates unseen.
+At most ten stored change signals are included per startup, with remaining
+backlog reported and retained for later briefs. Concurrent/older acknowledgements
+cannot move the cursor backwards. At most twenty recent receipt records are
+retained after acknowledgement. State remains isolated by the existing profile.
+
+Cached-only startup is the default. Selecting the existing **public-refresh**
+access option allows up to three due primary sources to be checked using existing
+freshness/backoff rules. This is incremental research on startup/commands, not a
+new always-on daemon or a claim of exhaustive live monitoring. The additional
+primary sources are additive rows in existing `SOURCES.md`; no MCP configuration,
+index or canonical skill directory is regenerated.
+
+Bare `copilot`/`claude`/`codex` can load shared instructions, but an idle native
+terminal needs a first model turn to render the brief. Use the existing launcher
+for an automatic first turn. Instruction files alone cannot force it.
+
+| Command | Intelligence behavior |
+|---|---|
+| `/discover` | Useful features, MCPs, frameworks, agent/memory/context techniques and optimizations; why, practical use, whether to care, alternatives and an experiment |
+| `/whatmatters` | Up to five evidence-backed developments; what changed, system/agent impact and whether to learn now |
+| `/industry` | Evidenced OpenAI/Anthropic/Microsoft/Google/LangGraph patterns; distinguish guidance from actual adoption |
+| `/howto Claude Code` | Practical Claude Code, Codex CLI or Copilot CLI commands, workflows, setup, MCP and context usage, with version/source caveats |
+
+These are command adapters over the existing skills and `intelligence_briefing`
+MCP tool, not new canonical workflows. All briefings include next learning, why
+and estimated effort. Interests are inferred read-only from saved memory; no
+preferences or topic completions are inferred and saved automatically. Context,
+knowledge-graph and autonomous-system topics extend the existing roadmap without
+resetting progress. Recommendations compare current -> improved approaches and
+require evidence before claiming industry adoption.
+
 Shared entry points: `AGENTS.md`, `MEMORY.md`, `KNOWLEDGE.md`, `SOURCES.md`,
 `skills/` and `reports/`. Codex uses the central `AGENTS.md`; `CLAUDE.md` and
 `.github/copilot-instructions.md` point to it rather than duplicating content.
@@ -27,6 +78,8 @@ registries remain separate from this Python app's commands.
 /latestnews
 /latestfeatures
 /whatmatters --cached
+/discover --cached
+/howto Copilot CLI --cached
 /trends --cached
 /industry --cached
 /compare LangGraph versus Semantic Kernel --cached
@@ -156,7 +209,7 @@ CLI advertises required options before attempting integration.
 
 | Tool profile | Capabilities |
 |---|---|
-| `lean` (default) | Nine core tools: context, skill search/load, memory search, report list/read, dated intelligence evidence, learning roadmap, cached documentation retrieval; plus one tool per loaded skill |
+| `lean` (default) | Eleven core tools: context, startup brief/delivery checkpoint, skill search/load, memory search, report list/read, intelligence evidence, learning roadmap and cached documentation; plus one tool per loaded skill |
 | `read` | Lean plus curated graph search and usage metrics |
 | `full` | Read tools; `--allow-writes` additionally exposes memory saving, deduplicated report saving, learning completion and graph links |
 
@@ -169,12 +222,16 @@ dated snapshots, coverage and saved context for the host to explain.
 They do not generate or execute Python/SQL/shell scripts, recreate databases,
 rebuild indexes or call another model. Missing evidence is reported as unknown.
 New skill tools are discovered on server restart, not generated during a request.
+Copilot tool-snapshot caching is disabled for `ai_research` only, so a stale host
+catalog cannot hide newly registered skill tools. Stored research/documentation
+caches remain enabled and untouched.
 If the MCP or a tool fails, workspace instructions require reporting the failure
 and stopping, not improvising database-access commands. Native host tools are
 still governed by host permissions; these instructions are not a shell sandbox.
 
 The launcher performs a real MCP handshake, tool listing and `workspace_context`
-call before launching a native CLI. A failed preflight aborts launch. To check
+call before launching a native CLI. It does not prepare/acknowledge a startup
+brief. A failed preflight aborts launch. To check
 the backend without starting a model session:
 
 ```bash
@@ -188,7 +245,8 @@ retrieval requires an existing index and complete local embedding model; it
 never downloads models or creates/rebuilds collections. Graph links require the
 graph to have been explicitly enabled in the standalone CLI.
 
-Skills load on demand with `skills_search` then `skill_load`. Thin discovery
+Skill tools already return their workflows; use `skills_search` for discovery
+and `skill_load` only for separate inspection. Thin discovery
 adapters in `.agents/skills/` (Copilot/Codex) and `.claude/skills/` (Claude) point
 to the canonical root `skills/` workflows, without duplicating their content.
 Type `/` in Copilot or Claude to find skills such as `/ai-guide`, `/api-guide`,

@@ -1,4 +1,5 @@
 import io
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -7,7 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from rich.console import Console
 
-from ai_architect.cli.app import Application
+from ai_architect.agents.learning import Learning
+from ai_architect.cli.app import Application, interactive
 from ai_architect.config.settings import Settings, Source
 from ai_architect.mcp.client import MCPClient
 from ai_architect.memory.session import Message
@@ -23,6 +25,210 @@ def snapshot(db: Database, source: Source, content: str = "Verified public evide
         "INSERT OR REPLACE INTO snapshots VALUES (?,?,?,?,?)",
         (source.name, source.url, "hash", content, datetime.now(UTC).isoformat()),
     )
+
+
+def observed_change(db: Database, source: Source, number: int) -> None:
+    db.execute(
+        "INSERT INTO changes(source,url,at,old_hash,new_hash,diff) VALUES (?,?,?,?,?,?)",
+        (
+            source.name,
+            source.url,
+            datetime.now(UTC).isoformat(),
+            f"old-{number}",
+            f"new-{number}",
+            f"--- previous\n+++ current\n+Observed feature {number}",
+        ),
+    )
+
+
+def test_startup_delivery_checkpoint_survives_restarts_without_skipping_changes(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    source = app.runtime.workspace.sources[0]
+    for number in range(13):
+        observed_change(app.runtime.db, source, number)
+    service = Intelligence(app.runtime.workspace, app.runtime.db)
+    first = service.startup("first")
+    assert first["first_session"] and len(first["new_since_last_session"]) == 10
+    assert first["more_unseen_changes"] == 3
+    assert "baseline" in service.render_startup(first)
+    assert not app.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+    )
+    retry = Intelligence(app.runtime.workspace, app.runtime.db).startup("retry")
+    assert retry["new_since_last_session"] == first["new_since_last_session"]
+    service.acknowledge(first["brief_id"])
+    second = service.startup("second")
+    assert not second["first_session"]
+    assert len(second["new_since_last_session"]) == 3
+    assert second["more_unseen_changes"] == 0
+    service.acknowledge(second["brief_id"])
+    service.acknowledge(
+        retry["brief_id"]
+    )  # An older concurrent session must not rewind the cursor.
+    assert service.startup("third")["new_since_last_session"] == []
+    assert service.startup("first")["brief_id"] == first["brief_id"]
+    with pytest.raises(ValueError, match="not found"):
+        service.acknowledge("f" * 64)
+    assert service.startup("fourth")["new_since_last_session"] == []
+    assert not app.runtime.workspace.reports.paths()
+
+
+def test_personalized_learning_uses_saved_interests_and_preserves_progress(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    app.runtime.memory.remember("interests", "focus", "Context engineering")
+    learning = Learning(app.runtime.db)
+    for topic in ("llms", "rag", "mcp", "agentic-ai"):
+        learning.complete(topic)
+    before = learning.completed()
+    result = Intelligence(app.runtime.workspace, app.runtime.db).personalization()
+    assert result["interests"] == ["context engineering"]
+    assert result["learning"]["topic"] == "context-engineering"
+    assert "context engineering" in result["learning"]["why"]
+    assert result["learning"]["estimated_effort"] and result["learning"]["experiment"]
+    assert learning.completed() == before
+
+
+@pytest.mark.parametrize("interest", ["Knowledge Graphs", "knowledge-graphs", "knowledge graph"])
+def test_knowledge_graph_learning_recognizes_saved_variants(
+    settings: Settings, interest: str
+) -> None:
+    app = Application(settings, Console(file=io.StringIO()))
+    app.runtime.memory.remember("interests", "focus", interest)
+    learning = Learning(app.runtime.db)
+    learning.complete("llms")
+    learning.complete("rag")
+    personal = Intelligence(app.runtime.workspace, app.runtime.db).personalization()
+    assert personal["interests"] == ["knowledge graphs"]
+    assert personal["learning"]["topic"] == "knowledge-graphs"
+    assert learning.completed() == {"llms", "rag"}
+
+
+async def test_startup_context_contains_all_changes_before_acknowledgement(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    for number in range(10):
+        observed_change(app.runtime.db, app.runtime.workspace.sources[0], number)
+    app.runtime.db.execute("UPDATE changes SET diff=diff || ?", ("a" * 300,))
+    expected = Intelligence(app.runtime.workspace, app.runtime.db).startup(app.runtime.session.id)
+
+    class Model:
+        async def stream(self, messages: list[Message]) -> AsyncIterator[Delta]:
+            assert json.dumps(expected["new_since_last_session"]) in messages[0].content
+            assert "Source coverage" in messages[-1].content
+            assert not app.runtime.db.rows(
+                "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+            )
+            yield Delta("Evidence-backed brief.")
+
+    app.runtime.provider_factory = lambda: Model()
+    await app.startup_brief()
+    assert app.runtime.db.rows("SELECT key FROM workspace_state WHERE key='intelligence_last_seen'")
+    assert "Recommended Learning" in app.console.file.getvalue()
+    assert not app.runtime.workspace.reports.paths()
+
+
+async def test_oversized_startup_changes_are_not_silently_truncated_or_acknowledged(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    app.settings.profile.context_chars = 8000
+    for number in range(10):
+        observed_change(app.runtime.db, app.runtime.workspace.sources[0], number)
+    app.runtime.db.execute("UPDATE changes SET diff=diff || ?", ("a" * 300,))
+
+    def forbidden() -> None:
+        pytest.fail("Oversized change context must fail before model synthesis")
+
+    app.runtime.provider_factory = forbidden
+    with pytest.raises(ValueError, match="context budget"):
+        await app.startup_brief()
+    assert not app.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+    )
+    assert app.runtime.session.messages == []
+
+
+async def test_failed_startup_synthesis_does_not_consume_unseen_updates(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    observed_change(app.runtime.db, app.runtime.workspace.sources[0], 1)
+
+    class Failed:
+        async def stream(self, messages: list[Message]) -> AsyncIterator[Delta]:
+            yield Delta("Incomplete brief")
+            raise RuntimeError("interrupted")
+
+    app.runtime.provider_factory = lambda: Failed()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        await app.startup_brief()
+    service = Intelligence(app.runtime.workspace, app.runtime.db)
+    assert len(service.startup("retry-after-failure")["new_since_last_session"]) == 1
+    assert not app.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+    )
+    assert app.runtime.session.messages == []
+    assert not app.runtime.workspace.reports.paths()
+
+
+async def test_interactive_startup_displays_a_local_brief_before_any_question(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ai_architect.cli.app as cli
+
+    output = io.StringIO()
+    app = Application(settings, Console(file=output, force_terminal=True))
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("An empty workspace startup must not call a model or fetch")
+
+    app.runtime.provider_factory = forbidden
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("ai_architect.tools.web.WebFetcher.fetch", forbidden)
+
+    class Prompt:
+        async def prompt_async(self, text: str) -> str:
+            assert "AI INTELLIGENCE BRIEF" in output.getvalue()
+            assert "Recommended Learning" in output.getvalue()
+            raise EOFError
+
+    monkeypatch.setattr(cli, "PromptSession", lambda **kwargs: Prompt())
+    await interactive(app)
+    assert app.runtime.db.rows("SELECT key FROM workspace_state WHERE key='intelligence_last_seen'")
+    assert not (settings.project / "reports").exists()
+    assert not (settings.project / "skills").exists()
+    assert not (settings.project / "config").exists()
+
+
+async def test_discovery_and_howto_reuse_skills_and_teach_practical_usage(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    extra = Source(name="pydantic-ai", kind="news", url="https://example.com/pydantic/")
+    app.runtime.workspace.sources.append(extra)
+    snapshot(app.runtime.db, extra, "PydanticAI verified release evidence")
+    messages_seen = []
+
+    class Model:
+        async def stream(self, messages: list[Message]) -> AsyncIterator[Delta]:
+            messages_seen.append(messages)
+            yield Delta("Practical evidence-backed explanation.")
+
+    app.runtime.provider_factory = lambda: Model()
+    app.save_report = lambda command, text: None
+    for command in ("/discover --cached", "/howto Copilot CLI --cached"):
+        await app.dispatch(command)
+    assert "PydanticAI" in messages_seen[0][0].content
+    assert "whether I should care" in messages_seen[0][-1].content
+    assert "Claude Code" in messages_seen[1][-1].content
+    assert "lesser-known features" in messages_seen[1][0].content
+    assert "Recommended Learning" in app.console.file.getvalue()
 
 
 def test_incremental_refresh_is_bounded_and_reuses_fresh_snapshots(settings: Settings) -> None:
@@ -50,6 +256,28 @@ def test_incremental_refresh_is_bounded_and_reuses_fresh_snapshots(settings: Set
     assert len(calls) == 5
     assert all(r["status"] == "recent" for r in second.coverage)
     service.prepare([skill], refresh=False)
+    assert len(calls) == 5
+
+
+def test_retrying_a_startup_receipt_does_not_refresh_more_sources(settings: Settings) -> None:
+    app = Application(settings, Console(file=io.StringIO()))
+    app.runtime.workspace.sources = [
+        Source(name=f"news-{i}", kind="news", url=f"https://example.com/{i}/") for i in range(5)
+    ]
+    service = Intelligence(app.runtime.workspace, app.runtime.db)
+    calls = []
+
+    def refresh(source: Source) -> dict[str, str]:
+        calls.append(source.name)
+        snapshot(app.runtime.db, source)
+        return {"status": "baseline"}
+
+    service.research.refresh = refresh
+    first = service.startup("first", refresh=True)
+    assert len(calls) == 3
+    assert service.startup("first", refresh=True)["brief_id"] == first["brief_id"]
+    assert len(calls) == 3
+    service.startup("second", refresh=True)
     assert len(calls) == 5
 
 
@@ -140,7 +368,7 @@ async def test_intelligence_commands_execute_skills_and_persist_reports(
     ):
         await app.dispatch(command)
     assert len(messages_seen) == 8
-    assert any("at most THREE" in turn.content for turn in messages_seen[4])
+    assert any("at most FIVE" in turn.content for turn in messages_seen[4])
     assert len(app.runtime.workspace.reports.paths()) == 8
     assert "Report saved:" in app.console.file.getvalue()
     await app.dispatch("/learn complete llms")

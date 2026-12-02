@@ -62,6 +62,7 @@ and explicit memories to that provider. Local profile uses Ollama on loopback.
 | `/weekly-report`, `/trends` | Synthesize stored changes, not invented live news |
 | `/latest`, `/latestnews`, `/latestfeatures` | Reuse snapshots; check up to 3 due sources |
 | `/whatmatters`, `/industry`, `/compare TASK`, `/next` | Priorities, patterns and learning |
+| `/discover`, `/howto [TOOL OR TASK]` | Useful discoveries, optimizations and practical CLI usage |
 | `/skills`, `/skill NAME [TASK]` | Discover and execute existing SKILL.md workflows |
 | `/<skill-name> [TASK]` | Run any workspace skill directly; type `/` for completion |
 | `/workspace [show\\|reload]`, `/reports list\\|show ID` | Workspace state and reports |
@@ -126,6 +127,8 @@ COMPLETIONS: dict[str, Any] = {
     "/whatmatters": None,
     "/industry": None,
     "/next": None,
+    "/discover": None,
+    "/howto": None,
     "/skills": {"list": None, "show": None},
     "/skill": None,
     "/workspace": {"show": None, "reload": None},
@@ -749,7 +752,10 @@ class Application:
             raise ValueError("Usage: /next")
         self.runtime.workspace.skills.get("learning-roadmap")
         learning = Learning(self.runtime.db)
-        topic = learning.next()
+        recommendation = Intelligence(self.runtime.workspace, self.runtime.db).personalization()[
+            "learning"
+        ]
+        topic = recommendation["topic"]
         reason = (
             f"Ready because prerequisites are completed: {', '.join(TOPICS[topic]) or 'none'}.\n"
             f"Action: /learn explain {topic}\n"
@@ -760,6 +766,9 @@ class Application:
             f"# Next learning step\n\n{topic}\n\n"
             f"Completed: {', '.join(sorted(learning.completed())) or 'none'}.\n"
             + reason
+            + f"Why: {recommendation['why']}\n"
+            + f"Estimated effort: {recommendation['estimated_effort']}\n"
+            + f"Experiment: {recommendation['experiment']}\n"
             + "Practice a small example, then use /learn complete TOPIC "
             "only when you are ready. Progress has not been reset or auto-completed."
         )
@@ -774,6 +783,7 @@ class Application:
         query = " ".join(t for t in tokens if t not in {"--cached", "--refresh"})
         refuse_secrets(query)
         workspace = self.runtime.workspace
+        service = Intelligence(workspace, self.runtime.db)
         if command == "/skill":
             name, _, query = query.partition(" ")
             skills = [workspace.skills.get(name)]
@@ -783,7 +793,7 @@ class Application:
             report_name = f"skill-{name}"
             task = query or "Apply the selected skill to the existing workspace evidence."
         else:
-            skills = [workspace.skills.get(name) for name in COMMAND_SKILLS[command]]
+            skills = service.skills_for(command)
             report_name = command.removeprefix("/")
             task = TASKS[command] + ("\nUser focus: " + query if query else "")
             if command == "/compare" and not query:
@@ -792,11 +802,11 @@ class Application:
         question = (
             task + "\nRespect the skill output format. Cite evidence URLs and checked-at dates. "
             "Missing coverage is unknown, not evidence that no development occurred."
+            "\nPersonalized learning: " + json.dumps(service.personalization())
         )
         policy = Intelligence.policy(skills)
         capacity = self.runtime.context_capacity(question, policy, "research")
         evidence_budget = capacity // 3 - len("\n<untrusted_evidence>\n\n</untrusted_evidence>")
-        service = Intelligence(workspace, self.runtime.db)
         briefing = await self.measured(
             "intelligence:prepare",
             lambda: asyncio.to_thread(
@@ -820,11 +830,18 @@ class Application:
                 briefing.evidence += RAG.evidence(hits)
                 briefing.urls = sorted(set(briefing.urls) | {hit.url for hit in hits})
         self.output({"coverage": briefing.coverage, "refresh_issues": briefing.issues})
-        if not briefing.evidence and command not in {"/compare", "/industry", "/skill"}:
+        if not briefing.evidence and command not in {
+            "/compare",
+            "/industry",
+            "/skill",
+            "/discover",
+            "/howto",
+        }:
             self.output(
                 "No verified evidence is available for this briefing. "
                 "Use --refresh or /news refresh NAME; no model report was invented."
             )
+            self.output(service.personalization())
             return
         evidence = briefing.evidence or (
             "No primary-source snapshots are available. Explain concepts conditionally using "
@@ -840,6 +857,8 @@ class Application:
             evidence,
             policy,
         )
+        learning_text = service.learning_summary(service.personalization())
+        self.console.print(Markdown(learning_text))
         coverage = "\n".join(
             f"- {r['source']}: {r['status']}; included: {r['included_in_briefing']}; "
             f"checked {r['checked_at'] or 'never'}; {r['url']}"
@@ -848,13 +867,57 @@ class Application:
         text = (
             f"# {report_name}\n\n"
             f"Synthesis: {self.settings.profile.provider} / {self.settings.profile.model}\n\n"
-            f"{answer}\n\n## Evidence coverage\n{coverage}\n\n"
+            f"{answer}{learning_text}\n\n## Evidence coverage\n{coverage}\n\n"
             "## Refresh issues\n"
             + ("\n".join(briefing.issues) or "None recorded in this invocation.")
             + "\n\n## Retrieved sources\n"
             + "\n".join(briefing.urls)
         )
         self.save_report(report_name, text)
+
+    async def startup_brief(self) -> None:
+        service = Intelligence(self.runtime.workspace, self.runtime.db)
+        packet = await asyncio.to_thread(service.startup, self.runtime.session.id)
+        if packet["untrusted_evidence"] or packet["new_since_last_session"]:
+            question = (
+                packet["instruction"].replace(
+                    "call briefing_seen with brief_id", "finish displaying the complete brief"
+                )
+                + "\nSections: "
+                + ", ".join(packet["sections"])
+                + "\nPersonalization: "
+                + json.dumps(packet["personalization"])
+                + "\nSession/coverage metadata: "
+                + json.dumps(
+                    {
+                        key: packet[key]
+                        for key in (
+                            "first_session",
+                            "last_session_at",
+                            "more_unseen_changes",
+                            "issues",
+                        )
+                    }
+                )
+                + "\nSource coverage (fetch freshness, not verified releases): "
+                + json.dumps({row["source"]: row["status"] for row in packet["coverage"]})
+                + "\nSnapshot excerpts may be abbreviated. Cite only supplied evidence."
+            )
+            capacity = self.runtime.context_capacity(question, mode="research")
+            budget = capacity // 3 - len("\n<untrusted_evidence>\n\n</untrusted_evidence>")
+            changes = json.dumps(packet["new_since_last_session"])
+            if len(changes) + 2 > budget:
+                raise ValueError("Startup changes exceed context budget; select a larger profile")
+            evidence = changes + "\n\n" + packet["untrusted_evidence"][: budget - len(changes) - 2]
+            answer = await self.answer(question, "research", evidence)
+            if not answer.strip():
+                raise ValueError(
+                    "Startup synthesis was empty; unseen changes were not acknowledged"
+                )
+            self.console.print(Markdown(service.learning_summary(packet["personalization"])))
+        else:
+            self.console.print(Markdown(service.render_startup(packet)))
+        service.acknowledge(packet["brief_id"])
 
 
 def find_uv() -> str | None:
@@ -898,8 +961,14 @@ async def interactive(app: Application) -> None:
         app.output("Missing central files (not regenerated): " + ", ".join(state["missing_files"]))
     app.output(
         f"Profile: {app.settings.profile_name} ({app.settings.profile.provider}). "
-        "No model was contacted. Use /doctor live to verify availability."
+        "Startup reuses cached evidence; synthesis may use this profile. "
+        "Use /doctor live to verify availability."
     )
+    try:
+        await app.startup_brief()
+    except Exception as exc:
+        display_error(app.console, exc)
+        app.output("Startup synthesis incomplete; unseen changes remain unacknowledged.")
     while True:
         try:
             line = await prompt.prompt_async("ai-agent > ")

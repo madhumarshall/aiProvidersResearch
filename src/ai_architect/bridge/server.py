@@ -42,8 +42,11 @@ class ResearchBridge:
         self.server = FastMCP(
             "ai_research",
             instructions=(
-                "Use workspace_context once, skills_search then skill_load on demand. "
-                "Execute loaded skills through their skill_<name> tools (hyphens become "
+                "Use workspace_context once. Discover tools with skills_search; use "
+                "startup_briefing on the first turn to proactively present the intelligence brief; "
+                "call briefing_seen only after displaying it. "
+                "skill_load only to inspect a workflow. Execute slash skills directly "
+                "through their skill_<name> tools (hyphens become "
                 "underscores); synthesize returned evidence with this host CLI's model. "
                 "Never generate SQL, Python or shell scripts to access workspace state. "
                 "If a research tool is unavailable or fails, report that failure and stop; "
@@ -61,6 +64,8 @@ class ResearchBridge:
             self.reports_list,
             self.report_read,
             self.intelligence_briefing,
+            self.startup_briefing,
+            self.briefing_seen,
             self.learning_next,
             self.docs_search,
         ]
@@ -74,10 +79,18 @@ class ResearchBridge:
                 description=method.__doc__,
                 annotations=ToolAnnotations(
                     readOnlyHint=method.__name__
-                    not in {"remember", "report_save", "learning_complete", "graph_link"}
+                    not in {
+                        "remember",
+                        "report_save",
+                        "learning_complete",
+                        "graph_link",
+                        "startup_briefing",
+                        "briefing_seen",
+                    }
                     and not (method.__name__ == "intelligence_briefing" and allow_network),
                     destructiveHint=False,
-                    openWorldHint=method.__name__ == "intelligence_briefing" and allow_network,
+                    openWorldHint=method.__name__ in {"intelligence_briefing", "startup_briefing"}
+                    and allow_network,
                 ),
             )(self._guard(method))
         self.skill_tools = {
@@ -109,8 +122,10 @@ class ResearchBridge:
 
         run.__name__ = self.skill_tool_name(name)
         purpose = (
-            self.workspace.skills.get(name).content.split("## Purpose", 1)[-1]
-            .split("##", 1)[0].strip()[:200]
+            self.workspace.skills.get(name)
+            .content.split("## Purpose", 1)[-1]
+            .split("##", 1)[0]
+            .strip()[:200]
         )
         run.__doc__ = (
             f"{purpose} Reuse existing skill, snapshots and workspace state; "
@@ -239,6 +254,7 @@ class ResearchBridge:
             "urls": briefing.urls,
             "untrusted_memory": self.runtime.memory.context(2000),
             "recent_reports": list(self.workspace.recent_reports),
+            "personalization": Intelligence(self.workspace, self.runtime.db).personalization(),
             "cached_document_index": (
                 self.runtime.settings.data / "chroma" / "chroma.sqlite3"
             ).is_file(),
@@ -307,15 +323,16 @@ class ResearchBridge:
         if command not in COMMAND_SKILLS:
             raise ValueError(
                 "Choose latest, latestnews, latestfeatures, trends, whatmatters, "
-                "industry or compare"
+                "industry, compare, discover or howto"
             )
         if refresh:
             self.require_write()
             if not self.allow_network:
                 raise ValueError("Public source refresh requires --allow-network")
         self.workspace.reload()
-        skills = [self.workspace.skills.get(name) for name in COMMAND_SKILLS[command]]
-        briefing = Intelligence(self.workspace, self.runtime.db).prepare(skills, refresh)
+        service = Intelligence(self.workspace, self.runtime.db)
+        skills = service.skills_for(command)
+        briefing = service.prepare(skills, refresh)
         return self.encode(
             {
                 "task": TASKS[command],
@@ -325,16 +342,43 @@ class ResearchBridge:
                 "coverage": briefing.coverage,
                 "issues": briefing.issues,
                 "urls": briefing.urls,
+                "personalization": service.personalization(),
                 "instruction": (
                     "Synthesize with the host model. Missing evidence is unknown, not a release."
                 ),
             }
         )
 
+    def startup_briefing(self, session_id: str = "", refresh: bool = False) -> str:
+        """Prepare the proactive brief and unseen-change checkpoint; does not mark it delivered."""
+        if refresh:
+            self.require_write()
+            if not self.allow_network:
+                raise ValueError("Public source refresh requires --allow-network")
+        self.workspace.reload()
+        return self.encode(
+            Intelligence(self.workspace, self.runtime.db).startup(
+                session_id or self.runtime.session.id, refresh
+            )
+        )
+
+    def briefing_seen(self, brief_id: str) -> str:
+        """Acknowledge a displayed brief; updates only delivery metadata, not knowledge/progress."""
+        Intelligence(self.workspace, self.runtime.db).acknowledge(brief_id)
+        return self.encode({"acknowledged": True})
+
     def learning_next(self) -> str:
         """Read the next learning topic and existing completion-aware roadmap."""
         learning = Learning(self.runtime.db)
-        return self.encode({"next": learning.next(), "roadmap": learning.roadmap()})
+        return self.encode(
+            {
+                "next": learning.next(),
+                "roadmap": learning.roadmap(),
+                "recommendation": Intelligence(self.workspace, self.runtime.db).personalization()[
+                    "learning"
+                ],
+            }
+        )
 
     def graph_search(self, term: str = "") -> str:
         """Find existing curated relationships; requires an explicitly enabled graph."""

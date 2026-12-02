@@ -30,6 +30,34 @@ def install_skills(root: Path) -> None:
     )
 
 
+def test_startup_packet_fits_bridge_budget_with_full_source_registry(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    sources = Settings(project=root, home=settings.home / "registry").sources()
+    monkeypatch.setattr(settings, "sources", lambda: sources)
+    bridge = ResearchBridge(settings)
+    now = datetime.now(UTC).isoformat()
+    for source in sources:
+        bridge.runtime.db.execute(
+            "INSERT INTO snapshots VALUES (?,?,?,?,?)",
+            (source.name, source.url, "hash", "Public evidence " * 200, now),
+        )
+    for number in range(10):
+        bridge.runtime.db.execute(
+            "INSERT INTO changes(source,url,at,old_hash,new_hash,diff) VALUES (?,?,?,?,?,?)",
+            (sources[0].name, sources[0].url, now, "old", f"new-{number}", "+" + "a" * 1000),
+        )
+    response = bridge._guard(bridge.startup_briefing)(session_id="bounded")
+    packet = json.loads(response)
+    assert len(response) <= 24000
+    assert len(packet["coverage"]) == len(sources)
+    assert len(packet["new_since_last_session"]) == 10
+    assert not bridge.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+    )
+
+
 @pytest.mark.parametrize("profile", ["lean", "read", "full"])
 async def test_real_stdio_bridge_handshake_and_tool_scopes(
     settings: Settings,
@@ -82,6 +110,8 @@ async def test_real_stdio_bridge_handshake_and_tool_scopes(
             "intelligence_briefing",
             "learning_next",
             "docs_search",
+            "startup_briefing",
+            "briefing_seen",
             "skill_latest_news",
         }
         if profile != "lean":
@@ -95,6 +125,15 @@ async def test_real_stdio_bridge_handshake_and_tool_scopes(
         assert not result.isError
         assert isinstance(result.content[0], TextContent)
         assert "Existing shared note" in result.content[0].text
+        prepared = await session.call_tool("startup_briefing", {"session_id": "stdio-start"})
+        assert not prepared.isError
+        assert isinstance(prepared.content[0], TextContent)
+        packet = json.loads(prepared.content[0].text)
+        assert packet["first_session"] and "learning" in packet["personalization"]
+        acknowledged = await session.call_tool("briefing_seen", {"brief_id": packet["brief_id"]})
+        assert not acknowledged.isError
+        denied = await session.call_tool("startup_briefing", {"refresh": True})
+        assert denied.isError
         loaded = await session.call_tool("skill_load", {"name": "latest-news"})
         assert not loaded.isError
         executed = await session.call_tool("skill_latest_news", {"task": "OpenAI updates"})
@@ -182,6 +221,7 @@ def test_native_session_configs_are_local_and_do_not_rewrite_instructions(
         "ai_architect.bridge",
         "serve",
     ]
+    assert json.loads(config.read_text())["mcpServers"]["ai_research"]["disableToolCache"]
     before = config.stat().st_mtime_ns
     assert launcher.configure("copilot", settings, "lean", False, False) == flags
     assert config.stat().st_mtime_ns == before
@@ -230,7 +270,11 @@ def test_launch_checks_capabilities_and_keeps_native_approval_defaults(
     monkeypatch.setattr(
         launcher.subprocess,
         "run",
-        Mock(return_value=Mock(returncode=0, stdout="--additional-mcp-config", stderr="")),
+        Mock(
+            return_value=Mock(
+                returncode=0, stdout="--additional-mcp-config --interactive", stderr=""
+            )
+        ),
     )
     start = Mock(return_value=0)
     monkeypatch.setattr(launcher.subprocess, "call", start)
@@ -243,6 +287,9 @@ def test_launch_checks_capabilities_and_keeps_native_approval_defaults(
     assert "--allow-all" not in arguments
     assert start.call_args.kwargs["cwd"] == settings.project
     assert start.call_args.kwargs["env"]["MSYS2_ARG_CONV_EXCL"] == "*"
+    assert "--interactive" in arguments
+    assert "startup_briefing" in arguments[-1] and "briefing_seen" in arguments[-1]
+    assert "refresh=false" in arguments[-1]
 
 
 def test_native_invocation_quotes_shell_metacharacters_on_windows(
@@ -362,6 +409,7 @@ async def test_direct_copilot_config_starts_portable_bridge(
     monkeypatch.setenv("AI_AGENT_HOME", str(tmp_path / "state"))
     data = json.loads((root / ".github" / "mcp.json").read_text())
     entry = data["mcpServers"]["ai_research"]
+    assert entry["disableToolCache"]
     params = StdioServerParameters(
         command=entry["command"],
         args=entry["args"],
@@ -427,7 +475,8 @@ def test_installed_copilot_discovers_project_mcp_and_skill_adapters(tmp_path: Pa
 
 
 def test_skill_tools_reuse_existing_snapshots_and_never_generate_access_scripts(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     install_skills(settings.project)
     config = settings.project / "config" / "sources.toml"
@@ -444,13 +493,18 @@ def test_skill_tools_reuse_existing_snapshots_and_never_generate_access_scripts(
     bridge = ResearchBridge(settings, "full", allow_writes=True)
     bridge.runtime.db.execute(
         "INSERT INTO snapshots VALUES (?,?,?,?,?)",
-        ("test-news", "https://example.com/news/", "original-hash",
-         "Existing verified feature", datetime.now(UTC).isoformat()),
+        (
+            "test-news",
+            "https://example.com/news/",
+            "original-hash",
+            "Existing verified feature",
+            datetime.now(UTC).isoformat(),
+        ),
     )
     bridge.remember("preferences", "format", "simple-examples")
-    report_id = json.loads(bridge.report_save(
-        "latestnews", "Previously saved finding"
-    ))["report_id"]
+    report_id = json.loads(bridge.report_save("latestnews", "Previously saved finding"))[
+        "report_id"
+    ]
     before = bridge.runtime.db.rows("SELECT * FROM snapshots")
     report_bytes = (settings.project / "reports" / report_id).read_bytes()
 
@@ -509,7 +563,8 @@ def test_dynamic_skill_binding_and_restart_use_existing_implementations(settings
 
 
 def test_research_menu_disables_enterprise_mcps_only_for_its_session(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = settings.project / ".github" / "copilot" / "settings.json"
     path.parent.mkdir(parents=True)
@@ -517,18 +572,26 @@ def test_research_menu_disables_enterprise_mcps_only_for_its_session(
     before = path.read_bytes()
     monkeypatch.setattr(launcher, "native_invocation", lambda cli, args: [cli, *args])
     monkeypatch.setattr(
-        launcher.subprocess, "run",
-        Mock(return_value=Mock(
-            returncode=0, stdout="--additional-mcp-config --disable-mcp-server", stderr="",
-        )),
+        launcher.subprocess,
+        "run",
+        Mock(
+            return_value=Mock(
+                returncode=0,
+                stdout="--additional-mcp-config --disable-mcp-server --interactive",
+                stderr="",
+            )
+        ),
     )
     ready = AsyncMock(return_value={"ready": True, "tools": ["skill_latest_features"]})
     monkeypatch.setattr(launcher, "probe_bridge", ready)
     start = Mock(return_value=0)
     monkeypatch.setattr(launcher.subprocess, "call", start)
     assert launcher.launch("copilot", settings, "lean", False, False) == 0
-    assert start.call_args.args[0][-4:] == [
-        "--disable-mcp-server", "atlassian", "--disable-mcp-server", "dbhub",
+    assert start.call_args.args[0][-6:-2] == [
+        "--disable-mcp-server",
+        "atlassian",
+        "--disable-mcp-server",
+        "dbhub",
     ]
     assert path.read_bytes() == before
     assert "--allow-all" not in start.call_args.args[0]
@@ -545,3 +608,19 @@ async def test_real_bridge_preflight_uses_the_same_profile_home(settings: Settin
     assert ready["ready"] and "skill_latest_news" in ready["tools"]
     assert (settings.data / "agent.sqlite3").is_file()
     assert not (settings.project / ".data").exists()
+    bridge = ResearchBridge(settings)
+    assert not bridge.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key LIKE 'intelligence_%'"
+    )
+
+
+@pytest.mark.parametrize("cli", ["copilot", "claude", "codex", "gemini"])
+def test_native_startup_prompt_preserves_interactive_host_and_refresh_permissions(cli: str) -> None:
+    arguments = launcher.startup_arguments(cli, True)
+    if cli in {"claude", "codex"}:
+        assert len(arguments) == 1  # Positional initial prompt, not print/exec mode.
+    else:
+        assert arguments[0] in {"--interactive", "--prompt-interactive"}
+    assert "refresh=true" in arguments[-1]
+    assert "after" in arguments[-1].casefold() and "briefing_seen" in arguments[-1]
+    assert "--allow-all" not in arguments and "--yolo" not in arguments

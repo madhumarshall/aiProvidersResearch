@@ -12,6 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -54,6 +55,7 @@ def server_entry(
         "env": {
             "PYTHONPATH": str(settings.project / "src"),
             "AI_AGENT_HOME": str(settings.home),
+            "AI_AGENT_CONFIG": str(settings.config_path.resolve()),
         },
     }
 
@@ -117,6 +119,8 @@ def configure(
     if cli not in ("copilot", "claude"):
         raise ValueError("Choose copilot, claude, codex or gemini")
     data = {"mcpServers": {NAME: {"type": "local" if cli == "copilot" else "stdio", **entry}}}
+    if cli == "copilot":
+        data["mcpServers"][NAME]["disableToolCache"] = True
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
     path = settings.home / "bridge" / f"{cli}-{digest}.json"
     write_config(path, data)
@@ -170,6 +174,26 @@ async def probe_bridge(
         return {"ready": True, "tools": [tool.name for tool in tools.tools]}
 
 
+def startup_arguments(cli: str, refresh: bool) -> list[str]:
+    prompt = (
+        "Start this AI Intelligence Workspace now; do not wait for a question. "
+        "Call workspace_context once, then startup_briefing with "
+        f"session_id='{uuid4().hex}' and refresh={str(refresh).lower()}. "
+        "Present the AI INTELLIGENCE BRIEF following its sections and evidence rules. "
+        "Include what changed, what matters, industry/framework/MCP/model updates, patterns, "
+        "personalized next learning with why/effort, and recommended commands. "
+        "Distinguish cached baselines from verified new releases. "
+        "After displaying the full brief, call briefing_seen with its brief_id. "
+        "Do not generate SQL/scripts, rebuild indexes, create reports or rewrite workspace files. "
+        "If a required research tool fails, report it and stop; remain available for conversation."
+    )
+    if cli == "copilot":
+        return ["--interactive", prompt]
+    if cli == "gemini":
+        return ["--prompt-interactive", prompt]
+    return [prompt]
+
+
 def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, network: bool) -> int:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(settings.project / "src")
@@ -196,18 +220,30 @@ def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, net
         raise ValueError(f"{cli} does not advertise required bridge options; update/check its help")
     if cli == "claude" and "--strict-mcp-config" not in help_text:
         raise ValueError("Claude version lacks --strict-mcp-config; update before bridging")
+    required_prompt = {
+        "copilot": "--interactive",
+        "claude": "[prompt]",
+        "codex": "[PROMPT]",
+        "gemini": "--prompt-interactive",
+    }[cli]
+    if required_prompt.casefold() not in help_text.casefold():
+        raise ValueError(
+            f"{cli} does not advertise an interactive startup prompt; update/check help"
+        )
     restrictions = copilot_restrictions(settings) if cli == "copilot" else []
     if restrictions and "--disable-mcp-server" not in help_text:
         raise ValueError("Copilot version lacks --disable-mcp-server; update before launching")
     ready = asyncio.run(probe_bridge(settings, profile, writes, network))
     arguments = configure(cli, settings, profile, writes, network)
     arguments += restrictions
+    arguments += startup_arguments(cli, network)
     print(f"Research MCP ready; {len(ready['tools'])} existing tools available.")
     print(
         f"Starting {cli} in {settings.project}; "
         f"tools={profile}, writes={writes}, refresh={network}."
     )
     print("Native CLI permissions/login remain in control. No secondary model is used.")
+    print("The host model will present the startup brief; its normal usage charges may apply.")
     return subprocess.call(native_invocation(cli, arguments), cwd=settings.project, env=environment)
 
 
@@ -270,9 +306,16 @@ def main(argv: list[str] | None = None) -> int:
             return subprocess.call([sys.executable, "-m", "ai_architect"])
         settings = Settings(args.workspace, profile=args.data_profile)
         if args.action == "test":
-            print(json.dumps(asyncio.run(probe_bridge(
-                settings, args.tool_profile, args.allow_writes, args.allow_network
-            )), indent=2))
+            print(
+                json.dumps(
+                    asyncio.run(
+                        probe_bridge(
+                            settings, args.tool_profile, args.allow_writes, args.allow_network
+                        )
+                    ),
+                    indent=2,
+                )
+            )
             return 0
         if args.action == "groq":
             if settings.profile.provider != "groq":

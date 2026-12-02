@@ -16,8 +16,10 @@ Turn longitudinal evidence into a small number of useful signals.
 Compare observed changes and previous reports. A single baseline is not a trend.
 Separate repeated cross-source signals from hypotheses and marketing.
 Prioritize impact, production relevance, evidence strength and user interests.
-For a what-matters request, select at most three developments; fewer is better
-than unsupported filler. Explain significance, not just recency.
+For a what-matters request, select at most five developments; fewer is better
+than unsupported filler. For each, explain what changed, why it matters, impact
+on AI systems and autonomous agents, and whether to learn it now. Rank evidence
+strength, practical impact and saved interests above recency or vendor hype.
 ## Tools
 Research diffs, prior reports, explicit memories, curated graph and approved fetch.
 ## Output format
