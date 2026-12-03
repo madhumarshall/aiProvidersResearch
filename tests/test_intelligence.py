@@ -13,7 +13,7 @@ from ai_architect.cli.app import Application, interactive
 from ai_architect.config.settings import Settings, Source
 from ai_architect.mcp.client import MCPClient
 from ai_architect.memory.session import Message
-from ai_architect.models.provider import Delta
+from ai_architect.models.provider import Delta, ProviderError
 from ai_architect.storage.database import Database
 from ai_architect.tools.metrics import Metrics
 from ai_architect.workspace.files import Skill
@@ -405,7 +405,7 @@ async def test_intelligence_commands_execute_skills_and_persist_reports(
     await restarted.dispatch("/workspace reload")
 
 
-async def test_missing_evidence_never_generates_a_latest_report(
+async def test_missing_evidence_returns_a_degraded_latest_report_without_a_model(
     intelligence_app: Application,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -417,10 +417,67 @@ async def test_missing_evidence_never_generates_a_latest_report(
 
     app.runtime.provider_factory = forbidden
     await app.dispatch("/latest --cached")
-    assert "No verified evidence" in app.console.file.getvalue()
-    assert not app.runtime.workspace.reports.paths()
+    output = app.console.file.getvalue()
+    assert "Degraded Intelligence Report" in output
+    assert "What changed?" in output
+    assert "Why does it matter?" in output
+    assert "How do experts use it?" in output
+    assert "What should I do next?" in output
+    assert len(app.runtime.workspace.reports.paths()) == 1
     with pytest.raises(ValueError, match="not both"):
         await app.dispatch("/latest --cached --refresh")
+
+
+async def test_provider_failure_uses_cached_evidence_and_stored_fallback(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    source = app.runtime.workspace.sources[0]
+    snapshot(app.runtime.db, source, "Stored product evidence")
+
+    def unavailable() -> None:
+        raise ProviderError("provider offline")
+
+    app.runtime.provider_factory = unavailable
+    await app.dispatch("/latestfeatures --cached")
+    output = app.console.file.getvalue()
+    assert "Degraded Intelligence Report" in output
+    assert "provider offline" not in output
+    assert "configured model provider was unavailable" in output
+    assert len(app.runtime.workspace.reports.paths()) == 1
+
+
+def test_every_skill_inherits_resilient_four_question_output_contract(
+    intelligence_app: Application,
+) -> None:
+    policy = Intelligence.policy(list(intelligence_app.runtime.workspace.skills.items.values()))
+    assert "what changed" in policy.lower()
+    assert "why it matters" in policy.lower()
+    assert "expert use" in policy.lower()
+    assert "next action" in policy.lower()
+    assert "tool failures" in policy.lower()
+
+
+async def test_startup_provider_failure_still_delivers_local_brief(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    observed_change(app.runtime.db, app.runtime.workspace.sources[0], 1)
+
+    class Unavailable:
+        async def stream(self, messages: list[Message]) -> AsyncIterator[Delta]:
+            if messages:
+                raise ProviderError("provider offline")
+            yield Delta("")
+
+    app.runtime.provider_factory = lambda: Unavailable()
+    await app.startup_brief()
+    output = app.console.file.getvalue()
+    assert "AI INTELLIGENCE BRIEF" in output
+    assert "What Matters" in output
+    assert app.runtime.db.rows(
+        "SELECT key FROM workspace_state WHERE key='intelligence_last_seen'"
+    )
 
 
 async def test_direct_skill_slash_commands_use_existing_skill_workflows(

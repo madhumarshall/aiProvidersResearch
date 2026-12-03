@@ -843,9 +843,13 @@ class Application:
             "/discover",
             "/howto",
         }:
-            self.output(
-                "No verified evidence is available for this briefing. "
-                "Use --refresh or /news refresh NAME; no model report was invented."
+            degraded = service.render_degraded(command, query, briefing, skills)
+            self.console.print(Markdown(degraded))
+            self.save_report(
+                report_name,
+                degraded
+                + "\n\n## Refresh issues\n"
+                + ("\n".join(briefing.issues) or "No source refresh failed."),
             )
             self.output(service.personalization())
             return
@@ -857,12 +861,23 @@ class Application:
             evidence += "\n\nPersisted learning progress:\n" + json.dumps(
                 Learning(self.runtime.db).roadmap()
             )
-        answer = await self.answer(
-            question,
-            "research",
-            evidence,
-            policy,
-        )
+        try:
+            answer = await self.answer(
+                question,
+                "research",
+                evidence,
+                policy,
+            )
+        except (ProviderError, ValueError, OSError, TimeoutError) as exc:
+            degraded = service.render_degraded(command, query, briefing, skills)
+            degraded += (
+                "\n\n## Synthesis fallback\n"
+                f"The configured model provider was unavailable ({type(exc).__name__}). "
+                "Local evidence and established guidance were used instead."
+            )
+            self.console.print(Markdown(degraded))
+            self.save_report(report_name, degraded)
+            return
         learning_text = service.learning_summary(service.personalization())
         self.console.print(Markdown(learning_text))
         coverage = "\n".join(
@@ -915,11 +930,12 @@ class Application:
             if len(changes) + 2 > budget:
                 raise ValueError("Startup changes exceed context budget; select a larger profile")
             evidence = changes + "\n\n" + packet["untrusted_evidence"][: budget - len(changes) - 2]
-            answer = await self.answer(question, "research", evidence)
-            if not answer.strip():
-                raise ValueError(
-                    "Startup synthesis was empty; unseen changes were not acknowledged"
-                )
+            try:
+                answer = await self.answer(question, "research", evidence)
+                if not answer.strip():
+                    raise ProviderError("Startup synthesis was empty")
+            except (ProviderError, ValueError, OSError, TimeoutError):
+                self.console.print(Markdown(service.render_startup(packet)))
             self.console.print(Markdown(service.learning_summary(packet["personalization"])))
         else:
             self.console.print(Markdown(service.render_startup(packet)))

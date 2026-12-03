@@ -231,14 +231,16 @@ New skill tools are discovered on server restart, not generated during a request
 Copilot tool-snapshot caching is disabled for `ai_research` only, so a stale host
 catalog cannot hide newly registered skill tools. Stored research/documentation
 caches remain enabled and untouched.
-If the MCP or a tool fails, workspace instructions require reporting the failure
-and stopping, not improvising database-access commands. Native host tools are
-still governed by host permissions; these instructions are not a shell sandbox.
+If the MCP or a tool fails, the agent reports the degraded layer and continues
+with another approved tool, cached evidence, prior reports or established model
+knowledge. It never improvises database-access commands. Native host tools remain
+governed by host permissions; these instructions are not a shell sandbox.
 
 The launcher performs a real MCP handshake, tool listing and `workspace_context`
 call before launching a native CLI. It does not prepare/acknowledge a startup
-brief. A failed preflight aborts launch. To check
-the backend without starting a model session:
+brief. If that preflight fails, it still launches the native CLI in degraded
+mode with local notes, skills and reports, while avoiding the failed MCP.
+To check the backend without starting a model session:
 
 ```bash
 bash ./ai-agent bridge test

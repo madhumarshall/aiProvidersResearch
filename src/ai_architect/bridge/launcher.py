@@ -170,22 +170,32 @@ async def probe_bridge(
         tools = await session.list_tools()
         result = await session.call_tool("workspace_context", {})
         if result.isError:
-            raise ValueError("Research MCP workspace_context failed; do not generate a fallback")
+            raise ValueError("Research MCP workspace_context failed")
         return {"ready": True, "tools": [tool.name for tool in tools.tools]}
 
 
-def startup_arguments(cli: str, refresh: bool) -> list[str]:
-    prompt = (
-        "Start this AI Intelligence Workspace now; do not wait for a question. "
-        "Call workspace_context once, then startup_briefing with "
-        f"session_id='{uuid4().hex}' and refresh={str(refresh).lower()}. "
-        "Present the AI INTELLIGENCE BRIEF following its sections and evidence rules. "
+def startup_arguments(cli: str, refresh: bool, bridge_ready: bool = True) -> list[str]:
+    if bridge_ready:
+        prompt = (
+            "Start this AI Intelligence Workspace now; do not wait for a question. "
+            "Call workspace_context once, then startup_briefing with "
+            f"session_id='{uuid4().hex}' and refresh={str(refresh).lower()}. "
+        )
+    else:
+        prompt = (
+            "Start this AI Intelligence Workspace in degraded mode; do not wait for a "
+            "question. The ai_research MCP is unavailable, so do not call it. Read "
+            "AGENTS.md, MEMORY.md, KNOWLEDGE.md, SOURCES.md, relevant skills and recent reports. "
+        )
+    prompt += (
+        "Present a useful AI INTELLIGENCE BRIEF following its sections and evidence rules. "
         "Include what changed, what matters, industry/framework/MCP/model updates, patterns, "
         "personalized next learning with why/effort, and recommended commands. "
-        "Distinguish cached baselines from verified new releases. "
-        "After displaying the full brief, call briefing_seen with its brief_id. "
+        "Distinguish cached baselines from verified new releases. If fresh evidence is absent, "
+        "explain recent known state, durable trends and one concrete next learning action. "
+        "After displaying a tool-backed brief, call briefing_seen with its brief_id only. "
         "Do not generate SQL/scripts, rebuild indexes, create reports or rewrite workspace files. "
-        "If a required research tool fails, report it and stop; remain available for conversation."
+        "A tool failure is a fallback event, not a reason to stop."
     )
     if cli == "copilot":
         return ["--interactive", prompt]
@@ -233,11 +243,26 @@ def launch(cli: str, settings: Settings, profile: ToolProfile, writes: bool, net
     restrictions = copilot_restrictions(settings) if cli == "copilot" else []
     if restrictions and "--disable-mcp-server" not in help_text:
         raise ValueError("Copilot version lacks --disable-mcp-server; update before launching")
-    ready = asyncio.run(probe_bridge(settings, profile, writes, network))
-    arguments = configure(cli, settings, profile, writes, network)
+    bridge_ready = True
+    bridge_error = ""
+    try:
+        ready = asyncio.run(probe_bridge(settings, profile, writes, network))
+        arguments = configure(cli, settings, profile, writes, network)
+    except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
+        bridge_ready = False
+        bridge_error = str(exc)
+        arguments = []
+        if cli == "copilot" and "--disable-mcp-server" in help_text:
+            arguments += ["--disable-mcp-server", NAME]
     arguments += restrictions
-    arguments += startup_arguments(cli, network)
-    print(f"Research MCP ready; {len(ready['tools'])} existing tools available.")
+    arguments += startup_arguments(cli, network, bridge_ready)
+    if bridge_ready:
+        print(f"Research MCP ready; {len(ready['tools'])} existing tools available.")
+    else:
+        print(
+            "Research MCP unavailable; launching the native host with local degraded-mode "
+            f"instructions. {bridge_error}"
+        )
     print(
         f"Starting {cli} in {settings.project}; "
         f"tools={profile}, writes={writes}, refresh={network}."

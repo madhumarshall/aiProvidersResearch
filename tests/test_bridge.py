@@ -597,9 +597,10 @@ def test_research_menu_disables_enterprise_mcps_only_for_its_session(
     assert "--allow-all" not in start.call_args.args[0]
     ready.side_effect = ValueError("Research MCP unavailable")
     start.reset_mock()
-    with pytest.raises(ValueError, match="unavailable"):
-        launcher.launch("copilot", settings, "lean", False, False)
-    start.assert_not_called()
+    assert launcher.launch("copilot", settings, "lean", False, False) == 0
+    assert start.call_count == 1
+    assert "--disable-mcp-server" in start.call_args.args[0]
+    assert "degraded mode" in start.call_args.args[0][-1]
 
 
 async def test_real_bridge_preflight_uses_the_same_profile_home(settings: Settings) -> None:

@@ -26,7 +26,7 @@ COMMAND_SKILLS = {
     "/industry": ("industry-patterns",),
     "/compare": ("model-comparison",),
     "/discover": ("latest-features", "context-engineering"),
-    "/howto": ("ai-guide", "api-guide"),
+    "/howto": ("ai-guide",),
     "/providers": ("ai-guide", "latest-features", "api-guide"),
     "/enterprise": ("enterprise-ai", "industry-patterns", "evaluation-frameworks"),
     "/examples": ("reference-examples", "api-guide"),
@@ -351,10 +351,15 @@ class Intelligence:
         lines += [
             "",
             "## What Matters",
-            "Use `/whatmatters` for up to five evidence-ranked developments and learn-now advice.",
+            "- Tool-mediated agent workflows, evaluation, observability and human approval are "
+            "durable areas to assess before adding autonomy.",
+            "- Long context, retrieval, memory and MCP solve different problems; compare them "
+            "against the actual task rather than treating one as a universal replacement.",
             "",
             "## Industry Trends",
-            "Use `/trends` or `/industry` for evidenced patterns, not inferred adoption.",
+            "- Providers are converging on structured tool use, multimodal inputs and agent "
+            "workflows, while product, API, CLI and enterprise availability remain distinct.",
+            "- Treat these as established direction to validate, not fresh release evidence.",
             "",
             "## Relevant to Your Interests",
             ", ".join(personal["interests"]) + f" ({personal['basis']}).",
@@ -509,11 +514,76 @@ class Intelligence:
             sorted({row["url"] for row in available}),
         )
 
+    def render_degraded(
+        self,
+        command: str,
+        task: str,
+        briefing: Briefing,
+        skills: list[Skill],
+    ) -> str:
+        recent_reports = "\n\n".join(self.workspace.recent_reports)[:1800]
+        knowledge = self.workspace.documents.get("KNOWLEDGE.md", "")[:1000]
+        source_rows = [
+            f"- {row['source']}: {row['status']}; checked {row['checked_at'] or 'never'}; "
+            f"{row['url']}"
+            for row in briefing.coverage[:10]
+        ]
+        active = ", ".join(skill.name for skill in skills)
+        issues = "\n".join(f"- {issue}" for issue in briefing.issues) or "- None."
+        return "\n".join(
+            [
+                f"# {command.removeprefix('/')} — Degraded Intelligence Report",
+                "",
+                f"Objective: {task or command}",
+                f"Evidence path: available workspace reports, notes, cached snapshots and "
+                f"durable model knowledge. Active skill outcome: {active}.",
+                "",
+                "## What changed?",
+                (
+                    "Fresh change evidence is incomplete or unavailable. No release, preview, "
+                    "price or benchmark is asserted as current. The stored source state is "
+                    "summarized below."
+                ),
+                *source_rows,
+                "",
+                "## Why does it matter?",
+                "Agent quality increasingly depends on bounded tools, context selection, "
+                "evaluation, observability, permissions and recovery rather than model "
+                "choice alone. Missing freshness matters most for availability, pricing, "
+                "new features and version-specific commands.",
+                "",
+                "## How do experts use it?",
+                "Start with a narrow outcome, prefer primary sources, separate product/API/CLI "
+                "capabilities, evaluate on representative work, keep human approval for "
+                "high-impact actions, and instrument failure and cost. Use MCP as an "
+                "interoperability option, not as a requirement for useful research.",
+                "",
+                "## What should I do next?",
+                "1. Run a small task with one provider and one explicit evaluation.\n"
+                "2. Compare the result with a cached or approved alternative when available.\n"
+                "3. Recheck only the primary sources needed for the specific decision.\n"
+                "4. Record the dated result; do not copy an unverified vendor headline.",
+                "",
+                "## Cached knowledge used",
+                knowledge or "No central curated note was available.",
+                "",
+                "## Recent report context",
+                recent_reports or "No prior report was available.",
+                "",
+                "## Coverage and tool issues",
+                issues,
+                "",
+                "This is a useful partial baseline, not a claim of live completeness.",
+            ]
+        )
+
     @staticmethod
     def policy(skills: list[Skill]) -> str:
         return (
-            "Apply these existing skills. Explain why it matters, practical impact, alternatives, "
-            "an action and an experiment. Include next learning, why and estimated effort. "
+            "Meet the goal despite tool failures: use another source, cache or known baseline; "
+            "label freshness and partial coverage. Always answer: what changed, why it matters, "
+            "expert use and next action. Include alternatives, an action, an experiment, and "
+            "next learning with why and effort. "
             "Distinguish verified new developments from established tips; cite dates and sources. "
             "Skills do not grant tool execution authority.\n\n"
             + "\n\n".join(skill.content for skill in skills if skill.content)

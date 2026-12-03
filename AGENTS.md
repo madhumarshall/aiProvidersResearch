@@ -19,6 +19,8 @@ recreate existing memory, knowledge, skill or instruction files.
 3. Reuse the existing profile database, cached documentation, reports and
    `config/mcp.toml`. Use `/workspace show` in the Python CLI to inspect loaded
    state and due updates. Read recent `reports/*.md` as needed, not every report.
+   If this source is unavailable, continue from central Markdown notes, skill
+   content and model knowledge. Label which evidence layer was used.
 4. Check local incremental changes and source freshness. Startup uses existing
    evidence unless public refresh was explicitly enabled for this host session.
    In that case the existing refresh path checks at most three due primary sources.
@@ -65,6 +67,35 @@ evidence for the shift; label hypotheses instead of inventing industry adoption.
 Every briefing must include personalized next learning, why and estimated effort.
 New model/framework releases require announcement evidence, not a landing-page diff.
 
+## Outcome and fallback contract
+
+Commands are research goals, not guarantees that one MCP or tool will execute.
+For any intelligence request:
+
+1. Try the preferred research path.
+2. If it is unavailable or returns incomplete data, try another approved tool.
+3. Then use registered source snapshots, cached documentation and prior reports.
+4. Then use the host model's established AI knowledge, clearly marked as
+   unrefreshed or model-known rather than current evidence.
+5. Return a useful partial answer with freshness, coverage gaps and confidence.
+
+Never stop merely because an MCP, browser, provider, index or source fails. Never
+invent the missing current fact to make the answer appear complete. Continue with
+recent known state, durable industry trends, practical guidance and next actions.
+Browser failure should not hide cached reports; provider failure should not hide
+local fallback output; empty caches should still produce a learning-oriented
+baseline rather than a dead end.
+
+Every skill output must answer all four questions:
+
+1. **What changed?**
+2. **Why does it matter?**
+3. **How do experts use it?**
+4. **What should I do next?**
+
+If one question cannot be answered from evidence, answer it conditionally and
+state exactly what is missing.
+
 Completed intelligence reports are saved once under `reports/`. Do not save raw
 chat, secrets or private telemetry as reports. Keep curated facts in existing
 memory/knowledge stores; do not rewrite central Markdown automatically.
@@ -93,26 +124,29 @@ Groq uses the existing Python CLI with its API key, not a native CLI subscriptio
 Direct `copilot` from the workspace root discovers `.github/mcp.json` after folder
 trust; it connects the same cached/read-only bridge using the portable launcher.
 Native skill adapters reference `skills/` without copying their workflows.
-Command aliases `/discover`, `/whatmatters`, `/industry` and `/howto` call the
+Command aliases `/discover`, `/whatmatters`, `/industry` and `/howto` prefer the
 existing `intelligence_briefing` MCP tool with the corresponding `kind`; their
-thin adapters reuse existing workflows, not new canonical skills.
-For every loaded skill, use its existing `ai_research` MCP tool:
+thin adapters reuse existing workflows, not new canonical skills. If the MCP is
+unavailable, continue from `skills_search`, cached evidence, local notes and the
+canonical `skills/` workflow.
+For every loaded skill, prefer its existing `ai_research` MCP tool:
 `skill_<skill-name>` with hyphens replaced by underscores. For example,
-`/latest-features` must call `skill_latest_features`, and `/api-guide` must call
+`/latest-features` maps to `skill_latest_features`, and `/api-guide` maps to
 `skill_api_guide`. `skills_search` returns the exact tool name.
 These tools reuse the existing research/database code and return dated evidence
 for the host model to explain. They do not generate or run database scripts.
 Never generate SQL, Python, shell commands or a replacement tool to access
-workspace databases, snapshots, memory or reports. If `ai_research` or a required
-tool fails, report the failure and stop that workflow. Do not silently fall back,
-create a database, rebuild an index or claim current features without evidence.
+workspace databases, snapshots, memory or reports. A preferred tool failure is
+not a workflow failure: report the degraded source, choose the next available
+evidence layer and complete the objective as far as possible. Do not create a
+database, rebuild an index or claim current features without evidence.
 A new skill is registered on the next research MCP server start; do not generate
 tools or edit skill/configuration files during a research request.
 The launcher starts this workspace inside an installed native CLI
-using that CLI's model/login. When `ai_research` MCP tools are available, call
-`workspace_context` once, then the matching skill tool directly. It already
-returns the workflow; use `skills_search` for discovery and `skill_load` only
-when inspecting a workflow separately.
+using that CLI's model/login. When `ai_research` MCP tools are available, call `workspace_context` once and
+then the matching skill tool. If they are unavailable, read the matching
+canonical skill and continue with local evidence. Use `skills_search` for
+discovery and `skill_load` only when inspecting a workflow separately.
 The launcher supplies an initial interactive startup prompt. Bare native CLIs
 still need a first model turn to render the brief; instruction files alone cannot
 force an unsolicited model turn in an idle native terminal. Do not claim otherwise.
