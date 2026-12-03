@@ -63,6 +63,9 @@ and explicit memories to that provider. Local profile uses Ollama on loopback.
 | `/latest`, `/latestnews`, `/latestfeatures` | Reuse snapshots; check up to 3 due sources |
 | `/whatmatters`, `/industry`, `/compare TASK`, `/next` | Priorities, patterns and learning |
 | `/discover`, `/howto [TOOL OR TASK]` | Useful discoveries, optimizations and practical CLI usage |
+| `/providers [TASK]` | ChatGPT, Claude, Gemini, API and CLI feature guidance |
+| `/enterprise [TASK]` | Enterprise AI adoption, governance and bounded pilot planning |
+| `/examples [TASK]` | Minimal official docs/GitHub examples with adaptation guidance |
 | `/skills`, `/skill NAME [TASK]` | Discover and execute existing SKILL.md workflows |
 | `/<skill-name> [TASK]` | Run any workspace skill directly; type `/` for completion |
 | `/workspace [show\\|reload]`, `/reports list\\|show ID` | Workspace state and reports |
@@ -129,6 +132,9 @@ COMPLETIONS: dict[str, Any] = {
     "/next": None,
     "/discover": None,
     "/howto": None,
+    "/providers": None,
+    "/enterprise": None,
+    "/examples": None,
     "/skills": {"list": None, "show": None},
     "/skill": None,
     "/workspace": {"show": None, "reload": None},

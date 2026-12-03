@@ -32,6 +32,9 @@ and off-scope redirects are reported, never bypassed or silently substituted.
 | mcp-servers | docs | https://github.com/modelcontextprotocol/servers |
 | agent-memory | docs | https://docs.langchain.com/oss/python/langgraph/memory |
 | evaluation-frameworks | docs | https://docs.langchain.com/langsmith/evaluation |
+| openai-cookbook | docs | https://github.com/openai/openai-cookbook |
+| anthropic-cookbook | docs | https://github.com/anthropics/anthropic-cookbook |
+| google-gemini-cookbook | docs | https://github.com/google-gemini/cookbook |
 <!-- sources:end -->
 
 ## Freshness and coverage

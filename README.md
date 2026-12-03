@@ -54,6 +54,9 @@ for an automatic first turn. Instruction files alone cannot force it.
 | `/whatmatters` | Up to five evidence-backed developments; what changed, system/agent impact and whether to learn now |
 | `/industry` | Evidenced OpenAI/Anthropic/Microsoft/Google/LangGraph patterns; distinguish guidance from actual adoption |
 | `/howto Claude Code` | Practical Claude Code, Codex CLI or Copilot CLI commands, workflows, setup, MCP and context usage, with version/source caveats |
+| `/providers enterprise agents` | Compare ChatGPT, Claude and Gemini products, APIs, developer tools and limitations |
+| `/enterprise customer support` | Build a governed enterprise AI use-case, architecture, evaluation and rollout recommendation |
+| `/examples tool calling Python` | Find a minimal official docs or GitHub example and explain safe adaptation |
 
 These are command adapters over the existing skills and `intelligence_briefing`
 MCP tool, not new canonical workflows. All briefings include next learning, why
@@ -80,6 +83,9 @@ registries remain separate from this Python app's commands.
 /whatmatters --cached
 /discover --cached
 /howto Copilot CLI --cached
+/providers enterprise agent development
+/enterprise customer support agent
+/examples structured output Python
 /trends --cached
 /industry --cached
 /compare LangGraph versus Semantic Kernel --cached
@@ -92,7 +98,7 @@ registries remain separate from this Python app's commands.
 /graph show "MCP"
 ```
 
-Fourteen first-class `skills/*/SKILL.md` workflows define purpose, sources, workflow,
+Sixteen first-class `skills/*/SKILL.md` workflows define purpose, sources, workflow,
 tools and output format. `/latest`, `/latestnews` and `/latestfeatures` reuse
 snapshots checked within six hours, fetching at most three due sources per call.
 Failed attempts have a ten-minute retry backoff; repeated calls can cover the

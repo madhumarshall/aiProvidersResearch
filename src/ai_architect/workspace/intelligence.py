@@ -27,6 +27,9 @@ COMMAND_SKILLS = {
     "/compare": ("model-comparison",),
     "/discover": ("latest-features", "context-engineering"),
     "/howto": ("ai-guide", "api-guide"),
+    "/providers": ("ai-guide", "latest-features", "api-guide"),
+    "/enterprise": ("enterprise-ai", "industry-patterns", "evaluation-frameworks"),
+    "/examples": ("reference-examples", "api-guide"),
 }
 TASKS = {
     "/latest": "Summarize evidenced AI news, model releases, framework updates and MCP updates.",
@@ -64,6 +67,21 @@ TASKS = {
         "lesser-known features, setup, MCP and context patterns. Translate cited documentation "
         "into copyable usage and an experiment. Verify command/version support; never invent "
         "flags or assume a feature is supported across all three products."
+    ),
+    "/providers": (
+        "Explain and compare ChatGPT, Claude, Gemini, their APIs, coding CLIs, subscriptions "
+        "and current capabilities. Separate chat products from APIs and developer tools. "
+        "Use dated primary evidence and provide a practical task-specific example."
+    ),
+    "/enterprise": (
+        "Explain enterprise AI adoption and give an evidence-based plan: use cases, data access, "
+        "security, privacy, governance, human approval, evaluation, cost, rollout and operations. "
+        "Distinguish verified adoption from proposed architecture and recommend a bounded pilot."
+    ),
+    "/examples": (
+        "Find a minimal official documentation or official GitHub example for the requested AI "
+        "capability. Explain what it demonstrates, how to adapt it, dependencies, risks and the "
+        "validation step. Preserve upstream attribution and never copy a large repository."
     ),
 }
 

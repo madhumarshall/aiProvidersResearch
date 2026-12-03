@@ -54,6 +54,12 @@ of enterprise adoption. Do not invent releases, prices, benchmarks or citations.
 frameworks, memory/context techniques and optimizations. Explain why, how to use
 it, whether to care, alternatives and a concrete experiment. `/howto` translates
 verified Claude Code, Codex CLI and Copilot CLI documentation into practical use.
+`/providers` compares ChatGPT, Claude and Gemini products, APIs and developer
+tools. `/enterprise` turns approved enterprise goals into a bounded adoption,
+governance, evaluation and rollout guide. `/examples` finds and explains minimal
+official documentation or GitHub examples with attribution and safe adaptation
+guidance. Do not load every skill body into one request: use `/skills` or `/`
+completion to discover capabilities, then load only the matching workflows.
 For optimization recommendations show current approach -> improved approach ->
 evidence for the shift; label hypotheses instead of inventing industry adoption.
 Every briefing must include personalized next learning, why and estimated effort.

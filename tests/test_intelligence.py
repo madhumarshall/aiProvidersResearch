@@ -20,6 +20,28 @@ from ai_architect.workspace.files import Skill
 from ai_architect.workspace.intelligence import Intelligence
 
 
+def test_research_aliases_cover_provider_enterprise_and_examples(
+    intelligence_app: Application,
+) -> None:
+    app = intelligence_app
+    service = Intelligence(app.runtime.workspace, app.runtime.db)
+
+    assert {skill.name for skill in service.skills_for("/providers")} == {
+        "ai-guide",
+        "latest-features",
+        "api-guide",
+    }
+    assert {skill.name for skill in service.skills_for("/enterprise")} == {
+        "enterprise-ai",
+        "industry-patterns",
+        "evaluation-frameworks",
+    }
+    assert {skill.name for skill in service.skills_for("/examples")} == {
+        "reference-examples",
+        "api-guide",
+    }
+
+
 def snapshot(db: Database, source: Source, content: str = "Verified public evidence") -> None:
     db.execute(
         "INSERT OR REPLACE INTO snapshots VALUES (?,?,?,?,?)",
